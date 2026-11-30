@@ -52,6 +52,11 @@ but there is a migration to apply and four things to do on your first visit.
 
 ### Added
 
+- **Delete a draft broadcast.** Each draft on **Broadcasts** has a Delete button,
+  and a draft's own page has **Delete draft** in its side panel. Both ask first.
+  Only drafts go: a scheduled, sending, sent or cancelled broadcast is refused
+  with a warning and kept, because it carries history.
+
 - **Import from Kit, Ghost, Mailchimp or Drip.** Open **Audience → Imports**, paste
   an API key, and your list and past mail come over in the background, a page a
   minute. A run survives a deploy and resumes where it stopped. Nothing imported

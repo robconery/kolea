@@ -148,6 +148,24 @@ export async function reviseSentBroadcast(
   return { ok: true }
 }
 
+/**
+ * Delete a broadcast only while it is still a draft. The console's delete goes
+ * through here: scheduled mail is about to go out, and sent or cancelled mail
+ * carries history (messages, stats, a live web page) that must not vanish from
+ * a click in the list. `deleteBroadcast` is the wider rule the MCP and API use.
+ */
+export async function deleteDraft(
+  db: Db,
+  id: number,
+): Promise<{ ok: true } | { ok: false; reason: string; missing?: true }> {
+  const b = await getBroadcast(db, id)
+  if (!b) return { ok: false, reason: 'no such broadcast', missing: true }
+  if (b.status !== 'draft') return { ok: false, reason: `only a draft can be deleted, and this one is ${b.status}` }
+
+  await db.delete(broadcasts).where(eq(broadcasts.id, id))
+  return { ok: true }
+}
+
 export async function deleteBroadcast(
   db: Db,
   id: number,

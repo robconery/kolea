@@ -60,11 +60,12 @@ const RULES: Rule[] = [
   { method: 'GET', path: new RegExp(`^/subscribers/${ID}$`), min: 'writer' },
   { method: 'GET', path: /^\/(tags|segments)$/, min: 'writer' },
 
-  // ── Writing: broadcasts and posts, up to (never including) sending
+  // ── Writing: broadcasts and posts, up to (never including) sending.
+  // `delete` is a draft only (`deleteDraft`), the same rule as `edit`.
   { method: 'POST', path: /^\/broadcasts(\/autosave|\/preview)?$/, min: 'writer' },
   {
     method: 'POST',
-    path: new RegExp(`^/broadcasts/${ID}/(edit|preview|revise|publish|unpublish|feature-image/(upload|unsplash|clear))$`),
+    path: new RegExp(`^/broadcasts/${ID}/(edit|delete|preview|revise|publish|unpublish|feature-image/(upload|unsplash|clear))$`),
     min: 'writer',
   },
   // Fixing a link in sent mail is a correction like `revise`: it sends nothing.
