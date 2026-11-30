@@ -29,7 +29,7 @@ import { voiceSamples } from './voice.ts'
  *
  * Model output is untrusted: it goes through `guard.clean` (no markup, no
  * images, no links the writer did not give, no merge tags but
- * `{{first_name}}`), then `mdToDoc`, which only ever makes text nodes. Facts
+ * `{{first_name}}`), then `mdToDoc` with images off, so it makes only text. Facts
  * come only from the notes; what the model does not know becomes `[[ … ]]`,
  * which a sequence step cannot go live with (`setSequenceActive`).
  */
@@ -197,7 +197,7 @@ export async function ghostwrite(
     }
   }
 
-  const doc = mdToDoc(markdown)
+  const doc = mdToDoc(markdown, { images: false })
   if (!doc) return { ok: false, reason: 'The model answered with an empty draft. Nothing was changed.' }
   return { ok: true, doc, markdown, subjects, slop: report.score, revised, model: first.model, costUsd }
 }

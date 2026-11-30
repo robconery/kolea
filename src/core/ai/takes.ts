@@ -426,7 +426,7 @@ export async function advanceTakes(env: Env, db: Db, now = new Date()): Promise<
           return
         }
         const bodyMd = `${banner(m.plan ?? '')}\n\n${body}`
-        await settleMail(db, m.id, { status: 'written', subject, bodyMd, bodyJson: mdToDoc(bodyMd) })
+        await settleMail(db, m.id, { status: 'written', subject, bodyMd, bodyJson: mdToDoc(bodyMd, { images: false }) })
       }),
     )
 
@@ -523,7 +523,7 @@ export async function useTakeMail(db: Db, takeId: number, position: number): Pro
   await updateStep(db, step.id, {
     subject: mail.subject ?? step.subject,
     bodyMd: mail.bodyMd,
-    bodyJson: mail.bodyJson ?? mdToDoc(mail.bodyMd),
+    bodyJson: mail.bodyJson ?? mdToDoc(mail.bodyMd, { images: false }),
   })
   return { ok: true, message: `Mail ${position} is in step ${step.position}. Read it over and delete the AI draft line before going live.` }
 }

@@ -12,6 +12,7 @@
 .bm-ai-ghost,
 .bm-ai-subj,
 .bm-ai-pop,
+.bm-popover,
 .bm-modal {
   --e-ink: #22262b;
   --e-muted: #6b7280;
@@ -272,6 +273,24 @@
   cursor: pointer; padding: 0;
 }
 .bm-swatch:hover { transform: scale(1.12); }
+
+/* ── link / YouTube popover (client/url-field.ts): the editor's window.prompt */
+.bm-popover {
+  position: fixed; z-index: 210; display: flex; gap: 8px; align-items: flex-end;
+  padding: 10px; background: #fff; border: 1px solid var(--e-line); border-radius: 10px;
+  box-shadow: 0 10px 34px rgba(26, 29, 33, 0.14);
+}
+.bm-popover-label { display: flex; flex-direction: column; gap: 5px; font: 500 12px var(--e-sans); color: var(--e-muted); }
+.bm-popover-field {
+  width: 260px; padding: 6px 9px; border: 1px solid var(--e-line); border-radius: 6px;
+  font: 13px var(--e-sans); color: var(--e-ink); background: #fff;
+}
+.bm-popover-field:focus { outline: none; border-color: var(--e-accent); box-shadow: 0 0 0 3px var(--e-accent-soft); }
+.bm-popover-submit {
+  padding: 7px 12px; border: 0; border-radius: 6px; background: var(--e-ink); color: #fff;
+  font: 500 13px var(--e-sans); cursor: pointer;
+}
+.bm-popover-submit:hover { background: var(--e-accent); }
 
 
 /* ─────────────────────────────────────────────────────────────────────────

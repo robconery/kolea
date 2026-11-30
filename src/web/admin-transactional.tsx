@@ -264,7 +264,12 @@ transactionalAdmin.get('/transactional/new', (c) =>
       backLabel="Back to transactional"
       heading="New transactional template"
       sub={<>sent only when another app asks for it by slug</>}
-      actions={<button class="btn primary">Save</button>}
+      actions={
+        // Ctrl-S / ⌘S presses this one (client/composer.ts): no autosave here.
+        <button class="btn primary" data-save-shortcut>
+          Save
+        </button>
+      }
       side={<Side />}
       foot={
         <>
@@ -321,7 +326,12 @@ transactionalAdmin.get('/transactional/:id', async (c) => {
           {t.isActive ? null : ' · inactive'}
         </>
       }
-      actions={<button class="btn primary">Save</button>}
+      actions={
+        // Ctrl-S / ⌘S presses this one (client/composer.ts): no autosave here.
+        <button class="btn primary" data-save-shortcut>
+          Save
+        </button>
+      }
       side={<Side t={t} usage={usage} />}
       foot={
         <>

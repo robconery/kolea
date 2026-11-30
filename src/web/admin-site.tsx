@@ -261,7 +261,10 @@ siteAdmin.get('/site', async (c) => {
         </div>
 
         <div style="margin:8px 0 60px">
-          <button class="btn primary">Save</button>
+          {/* Ctrl-S / ⌘S presses this one (client/composer.ts). */}
+          <button class="btn primary" data-save-shortcut>
+            Save
+          </button>
         </div>
       </form>
     </Layout>,

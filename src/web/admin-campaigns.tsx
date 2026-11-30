@@ -921,7 +921,8 @@ campaignsAdmin.get('/forms/new', async (c) => {
         </div>
 
         <div class="actions">
-          <button class="btn primary" type="submit">
+          {/* Ctrl-S / ⌘S presses this one (client/composer.ts). */}
+          <button class="btn primary" type="submit" data-save-shortcut>
             Create form
           </button>
         </div>
@@ -1223,7 +1224,11 @@ await fetch('${endpoint}', {
             </div>
 
             <div class="actions">
-              <button class="btn primary">Save the reply</button>
+              {/* Ctrl-S / ⌘S presses this one, from inside this form only
+                  (client/composer.ts): the page has other forms. */}
+              <button class="btn primary" data-save-shortcut>
+                Save the reply
+              </button>
               <button class="btn" name="action" value="test">
                 Save and send me a test
               </button>

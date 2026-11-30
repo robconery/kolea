@@ -251,7 +251,12 @@ purchaseMailAdmin.get('/purchase-mail/new', (c) =>
       backLabel="Back to purchase mail"
       heading="New purchase mail"
       sub={<>nothing is sent until you press the button on a sale</>}
-      actions={<button class="btn primary">Save</button>}
+      actions={
+        // Ctrl-S / ⌘S presses this one (client/composer.ts): no autosave here.
+        <button class="btn primary" data-save-shortcut>
+          Save
+        </button>
+      }
       side={<Side account={accountUrl(c.env)} />}
       foot={
         <>
@@ -320,7 +325,12 @@ purchaseMailAdmin.get('/purchase-mail/:id', async (c) => {
           {t.isActive ? null : ' · inactive'}
         </>
       }
-      actions={<button class="btn primary">Save</button>}
+      actions={
+        // Ctrl-S / ⌘S presses this one (client/composer.ts): no autosave here.
+        <button class="btn primary" data-save-shortcut>
+          Save
+        </button>
+      }
       side={
         <Side
           offerSlug={t.offerSlug}

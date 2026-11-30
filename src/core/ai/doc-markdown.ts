@@ -48,7 +48,9 @@ export type Restored = { ok: true; doc: DocNode } | { ok: false; reason: string 
 
 export function editableToDoc(markdown: string, kept: DocNode[]): Restored {
   const md = stripFence(markdown).trim()
-  const parsed = mdToDoc(md)
+  // Every picture in the draft went out as a token and comes back from `kept`;
+  // one the model wrote itself is not the writer's, so it stays words.
+  const parsed = mdToDoc(md, { images: false })
   if (!parsed) return { ok: false, reason: 'The rewrite came back empty. Nothing was changed.' }
 
   const used = new Set<number>()

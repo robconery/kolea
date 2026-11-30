@@ -281,7 +281,8 @@ export async function writeDraftIntoSequence(
     await updateStep(db, step.id, {
       subject: mail.subject,
       bodyMd: mail.bodyMd,
-      bodyJson: mdToDoc(mail.bodyMd),
+      // Model-written: a picture it put in stays words (see `mdToDoc`).
+      bodyJson: mdToDoc(mail.bodyMd, { images: false }),
     })
   }
 }
