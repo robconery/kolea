@@ -269,6 +269,26 @@ function safeParse(raw: string): JSONContent {
 }
 
 /**
+ * TipTap's image, plus the link a picture can carry. Both renderers wrap an
+ * image in `attrs.href` (`core/render-doc.ts`, `core/render-web.ts`), and a
+ * markdown `[![alt](src)](url)` arrives with one (`core/md-to-doc.ts`). Stock
+ * Image has no such attribute and would drop it on load, so the next save
+ * would quietly unlink the picture.
+ */
+const LinkedImage = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      href: {
+        default: null,
+        parseHTML: (el: HTMLElement) => el.getAttribute('data-href'),
+        renderHTML: (attrs: { href?: string | null }) => (attrs.href ? { 'data-href': attrs.href } : {}),
+      },
+    }
+  },
+})
+
+/**
  * The extensions a *document* needs — everything that gives a node its shape,
  * and nothing that exists to help you author one. Shared by the editor and the
  * read-only view below, so a sent broadcast renders through exactly the same
@@ -283,7 +303,7 @@ function docExtensions() {
     CodeBlockLowlight.configure({ lowlight }),
     Highlight.configure({ multicolor: true }),
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
-    Image.configure({ inline: false, allowBase64: false }),
+    LinkedImage.configure({ inline: false, allowBase64: false }),
     TaskList,
     TaskItem.configure({ nested: true }),
     Details.configure({ persist: true }),

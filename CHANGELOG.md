@@ -192,6 +192,15 @@ but there is a migration to apply and four things to do on your first visit.
   in the browser tab on a live install, because the icon files sat behind your
   login. Those pages now take them from under `/media/`, which is already open.
   Nothing to change in Cloudflare Access.
+- **Pictures in markdown mail are kept.** Markdown turned into the editor's
+  document lost every picture, leaving its alt text. So a broadcast, step or
+  template with only a markdown body (an import, say) opened in the editor
+  without its pictures, and the next save, even an autosave after a subject
+  change, deleted them. Mail written as markdown over MCP or the REST API, and
+  transactional templates with only a markdown body, went out without them. They
+  are pictures now; a linked picture keeps its link, and a picture inside a
+  paragraph stands between its two halves. Mail already saved through those paths
+  still has its markdown, and saving it again over MCP or the API rebuilds it.
 
 ## [0.1.0] - 2026-11-26
 
