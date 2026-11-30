@@ -279,6 +279,24 @@ Ada`,
     createdAt: new Date(),
   })
 
+  // An old issue that arrived by import: sent, markdown only, no document, with
+  // a picture in it. Inert like every import (`sent`, with `sent_at`), and the
+  // case the editor's markdown conversion has to get right — opening it must
+  // show the picture, not its alt text. The picture is the app's own logo, so
+  // it loads offline.
+  await db.insert(broadcasts).values({
+    subject: 'From the archive: a picture from the harbour',
+    bodyMd: `The tide was out when I got there.
+
+![A plover on the sand](/logo.png)
+
+It stood there for an hour and never once looked at me.`,
+    segment: {},
+    status: 'sent',
+    sentAt: new Date(Date.now() - 400 * 86_400_000),
+    createdAt: new Date(Date.now() - 400 * 86_400_000),
+  })
+
   // The operator, on their own list. A preview only ever goes to the operator's
   // address, and only if that address is a subscriber, so without this the
   // first "Send a preview" on a fresh install is refused. Added last and

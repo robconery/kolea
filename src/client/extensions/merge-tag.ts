@@ -180,8 +180,16 @@ export function makeDropdown<T>(
       place(props.clientRect?.() ?? null)
     },
     onKeyDown: (props: { event: KeyboardEvent }) => {
-      if (!el || currentItems.length === 0) return false
+      if (!el) return false
       const { key } = props.event
+      // Escape closes the menu even on "No matches" — the one moment you most
+      // want it gone.
+      if (key === 'Escape') {
+        el.remove()
+        el = null
+        return true
+      }
+      if (currentItems.length === 0) return false
       if (key === 'ArrowDown') {
         selected = (selected + 1) % currentItems.length
         paint()
@@ -194,11 +202,6 @@ export function makeDropdown<T>(
       }
       if (key === 'Enter' || key === 'Tab') {
         onPick?.(currentItems[selected]!)
-        return true
-      }
-      if (key === 'Escape') {
-        el.remove()
-        el = null
         return true
       }
       return false

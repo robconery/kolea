@@ -149,6 +149,16 @@ but there is a migration to apply and four things to do on your first visit.
   `AI_KEY_ENCRYPTION_SECRET` into a new `.dev.vars`, and **Seed demo data** adds two
   custom fields and a finished import to look at.
 
+- **Keyboard shortcuts from the hosted product.** Ctrl-S (⌘S on a Mac) saves: in
+  the broadcast and sequence-step composers it saves the draft at once and says so
+  in the save line, from anywhere on the page; on a sent broadcast, transactional
+  and purchase mail, a form's reply and the site profile it presses that page's
+  Save. The browser's "Save page" dialog never opens there. Ctrl-K (⌘K) adds a
+  link, or with nothing selected types the address in as its own link. Links and
+  YouTube videos are asked for in a small field under the cursor instead of the
+  browser's prompt, and Escape closes it, or the `/` and `@` menus, even when
+  nothing matches. Toolbar tooltips show each block's shortcut.
+
 ### Changed
 
 - **Opens from machines are not counted as readers.** Apple Mail Privacy Protection
@@ -201,6 +211,16 @@ but there is a migration to apply and four things to do on your first visit.
   are pictures now; a linked picture keeps its link, and a picture inside a
   paragraph stands between its two halves. Mail already saved through those paths
   still has its markdown, and saving it again over MCP or the API rebuilds it.
+- **Autosave no longer loses or duplicates a draft.** A brand-new draft could be
+  filed twice: once if you switched tabs before its first save (the save on the
+  way out never told the page the draft's new id), and once if you pressed Save
+  while that first save was still going. A failed save said it would retry and
+  never did; it now retries on its own and says when. A Save held by the writing
+  coach no longer marks the draft as saved. The composer also checks every ten
+  seconds that what is on screen has been saved, and the browser asks before you
+  leave while a save is still out or has failed.
+- A step's autosave only writes to a step in the sequence it was opened from.
+- The editor no longer warns about a duplicate extension in the browser console.
 
 ## [0.1.0] - 2026-11-26
 

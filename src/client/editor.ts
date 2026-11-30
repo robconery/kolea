@@ -1,6 +1,6 @@
 import { Editor, type JSONContent } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { Placeholder, TrailingNode } from '@tiptap/extensions'
+import { Placeholder } from '@tiptap/extensions'
 import { BubbleMenu } from '@tiptap/extension-bubble-menu'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
 import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details'
@@ -36,7 +36,7 @@ import { MergeTag } from './extensions/merge-tag.ts'
 import { SlashMenu, pickAndUploadImage, uploadImage } from './extensions/slash-menu.ts'
 import { SlopLint, type SlopState } from './extensions/slop-lint.ts'
 import { buildBubbleMenu } from './bubble-menu.ts'
-import { attachComposer, markDirty } from './composer.ts'
+import { attachComposer, attachSaveShortcut, markDirty } from './composer.ts'
 import { attachSlopPanel } from './slop-panel.ts'
 import { attachWebPanel } from './web-panel.ts'
 import { attachAi } from './ai.ts'
@@ -98,7 +98,6 @@ function mount(host: HTMLElement): void {
             ? 'Heading'
             : "Write something. Press '/' for blocks, '@' to personalize.",
       }),
-      TrailingNode,
       Typography,
       // Block-style editing: drag to reorder, multi-block selection.
       DragHandle.configure({ render: renderDragHandle }),
@@ -223,21 +222,21 @@ function buildToolbar(host: HTMLElement, editor: Editor): void {
     group(
       btn('<b>B</b>', 'Bold  ⌘B', () => editor.chain().focus().toggleBold().run(), () => editor.isActive('bold')),
       btn('<i>I</i>', 'Italic  ⌘I', () => editor.chain().focus().toggleItalic().run(), () => editor.isActive('italic')),
-      btn('<s>S</s>', 'Strikethrough', () => editor.chain().focus().toggleStrike().run(), () => editor.isActive('strike')),
-      btn('<code>&lt;&gt;</code>', 'Inline code', () => editor.chain().focus().toggleCode().run(), () => editor.isActive('code')),
-      btn('<span class="bm-hl">A</span>', 'Highlight', () => editor.chain().focus().toggleHighlight().run(), () => editor.isActive('highlight')),
+      btn('<s>S</s>', 'Strikethrough  ⇧⌘S', () => editor.chain().focus().toggleStrike().run(), () => editor.isActive('strike')),
+      btn('<code>&lt;&gt;</code>', 'Inline code  ⌘E', () => editor.chain().focus().toggleCode().run(), () => editor.isActive('code')),
+      btn('<span class="bm-hl">A</span>', 'Highlight  ⇧⌘H', () => editor.chain().focus().toggleHighlight().run(), () => editor.isActive('highlight')),
     ),
     group(
-      btn('H1', 'Heading 1', () => editor.chain().focus().toggleHeading({ level: 1 }).run(), () => editor.isActive('heading', { level: 1 })),
-      btn('H2', 'Heading 2', () => editor.chain().focus().toggleHeading({ level: 2 }).run(), () => editor.isActive('heading', { level: 2 })),
-      btn('H3', 'Heading 3', () => editor.chain().focus().toggleHeading({ level: 3 }).run(), () => editor.isActive('heading', { level: 3 })),
+      btn('H1', 'Heading 1  ⌥⌘1', () => editor.chain().focus().toggleHeading({ level: 1 }).run(), () => editor.isActive('heading', { level: 1 })),
+      btn('H2', 'Heading 2  ⌥⌘2', () => editor.chain().focus().toggleHeading({ level: 2 }).run(), () => editor.isActive('heading', { level: 2 })),
+      btn('H3', 'Heading 3  ⌥⌘3', () => editor.chain().focus().toggleHeading({ level: 3 }).run(), () => editor.isActive('heading', { level: 3 })),
     ),
     group(
-      btn('&bull;&nbsp;&mdash;', 'Bullet list', () => editor.chain().focus().toggleBulletList().run(), () => editor.isActive('bulletList')),
-      btn('1.&nbsp;&mdash;', 'Numbered list', () => editor.chain().focus().toggleOrderedList().run(), () => editor.isActive('orderedList')),
-      btn('&#9745;', 'Checklist', () => editor.chain().focus().toggleTaskList().run(), () => editor.isActive('taskList')),
-      btn('&#10077;', 'Quote', () => editor.chain().focus().toggleBlockquote().run(), () => editor.isActive('blockquote')),
-      btn('{&nbsp;}', 'Code block', () => editor.chain().focus().toggleCodeBlock().run(), () => editor.isActive('codeBlock')),
+      btn('&bull;&nbsp;&mdash;', 'Bullet list  ⇧⌘8', () => editor.chain().focus().toggleBulletList().run(), () => editor.isActive('bulletList')),
+      btn('1.&nbsp;&mdash;', 'Numbered list  ⇧⌘7', () => editor.chain().focus().toggleOrderedList().run(), () => editor.isActive('orderedList')),
+      btn('&#9745;', 'Checklist  ⇧⌘9', () => editor.chain().focus().toggleTaskList().run(), () => editor.isActive('taskList')),
+      btn('&#10077;', 'Quote  ⇧⌘B', () => editor.chain().focus().toggleBlockquote().run(), () => editor.isActive('blockquote')),
+      btn('{&nbsp;}', 'Code block  ⌥⌘C', () => editor.chain().focus().toggleCodeBlock().run(), () => editor.isActive('codeBlock')),
     ),
     group(
       btn('&#11162;', 'Call-to-action button', () => editor.chain().focus().setEmailButton().run()),
@@ -360,6 +359,8 @@ function mountReader(host: HTMLElement): void {
   if (mailFoot) host.append(mailFoot)
 }
 
+// Ctrl-S / ⌘S, once per page: it belongs to the page, not to any one editor.
+if (document.querySelector('[data-editor]')) attachSaveShortcut()
 document.querySelectorAll<HTMLElement>('[data-editor]').forEach(mount)
 document.querySelectorAll<HTMLElement>('[data-reader]').forEach(mountReader)
 // After the editors, so a new draft's composer is attached before the panel

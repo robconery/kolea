@@ -3,6 +3,7 @@ import type { Editor, Range } from '@tiptap/core'
 import Suggestion from '@tiptap/suggestion'
 import { PluginKey } from '@tiptap/pm/state'
 import { makeDropdown } from './merge-tag.ts'
+import { askForUrl, normalizeUrl } from '../url-field.ts'
 
 interface SlashItem {
   title: string
@@ -142,8 +143,11 @@ export const SLASH_ITEMS: SlashItem[] = [
     keywords: 'youtube video embed',
     run: (e, r) => {
       e.chain().focus().deleteRange(r).run()
-      const src = window.prompt('YouTube URL')
-      if (src) e.commands.setYoutubeVideo({ src })
+      void askForUrl(e, { label: 'YouTube link', placeholder: 'https://www.youtube.com/watch?v=', submit: 'Add video' }).then(
+        (src) => {
+          if (src) e.commands.setYoutubeVideo({ src: normalizeUrl(src) })
+        },
+      )
     },
   },
   {

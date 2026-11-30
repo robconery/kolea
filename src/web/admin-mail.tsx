@@ -748,7 +748,13 @@ mail.get('/broadcasts/:id', async (c) => {
   // paper sheet, the dial and the settings down the right. Only what differs is
   // different. There is no autosave and no send: every save rewrites a live
   // page, so it happens when the Save button is pressed and not before.
-  const save = revising ? <button class="btn primary">Save changes</button> : null
+  // Ctrl-S / ⌘S presses it through the form (client/composer.ts), so the slop
+  // coach still gets its say before a live page is rewritten.
+  const save = revising ? (
+    <button class="btn primary" data-save-shortcut>
+      Save changes
+    </button>
+  ) : null
   const links = revising ? await broadcastLinks(db, id) : null
   // A cancelled send can be picked up where it stopped. A link, not a submit:
   // it opens its own confirmation screen and never sends from here.
@@ -2453,6 +2459,11 @@ mail.post('/sequences/:id/steps/autosave', async (c) => {
   }
 
   const stepId = Number(rawId)
+  // The step must belong to the sequence in the URL. Without this an id from
+  // another sequence (a stale tab, a hand-edited form) is written to quietly,
+  // and the step you are looking at never saves.
+  const step = await db.select().from(sequenceSteps).where(eq(sequenceSteps.id, stepId)).get()
+  if (!step || step.sequenceId !== id) return c.json({ ok: false, reason: 'that step is gone' }, 404)
   const result = await updateStep(db, stepId, { subject, ...readEditorBody(form), ...delay })
   if (!result.ok) return c.json({ ok: false, reason: 'that step is gone' }, 404)
 
