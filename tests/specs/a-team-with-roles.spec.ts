@@ -575,5 +575,9 @@ describe('Feature: a team with roles', () => {
     it('treats HEAD as GET', () => {
       expect(minimumRole('HEAD', '/broadcasts')).toBe('writer')
     })
+
+    it('lets a writer delete a draft, the same as editing one', () => {
+      expect(minimumRole('POST', '/broadcasts/1/delete')).toBe('writer')
+    })
   })
 })

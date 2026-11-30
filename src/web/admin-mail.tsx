@@ -8,6 +8,7 @@ import {
   resumeBroadcast,
   resumeOutlook,
   launchBroadcast,
+  deleteDraft,
 } from '../core/broadcasts.ts'
 import { fromAddressStanding } from '../core/domains.ts'
 import { type BroadcastLink, broadcastLinks, fixBroadcastLink, removeLinkFix } from '../core/link-fixes.ts'
@@ -222,6 +223,8 @@ const AudiencePicker = ({
   </div>
 )
 
+const CONFIRM_DELETE_DRAFT = "return confirm('Delete this draft? This cannot be undone.')"
+
 /** Every broadcast carries the same consent footer, so it is computed once. */
 const broadcastFooter = footerPreviewHtml({ kind: 'broadcast' }, BROADCAST_SCOPE_LABEL)
 
@@ -246,7 +249,7 @@ mail.get('/broadcasts', async (c) => {
         </div>
       </div>
 
-      <Flash msg={c.req.query('flash')} />
+      <Flash msg={c.req.query('flash')} kind={c.req.query('kind')} />
 
       <div class="card">
         <div class="card-b flush">
@@ -263,6 +266,7 @@ mail.get('/broadcasts', async (c) => {
                   <th>Status</th>
                   <th>Created</th>
                   <th>Sent</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -277,6 +281,18 @@ mail.get('/broadcasts', async (c) => {
                     <td>{statusPill(b.status)}</td>
                     <td class="faint">{fmtDate(b.createdAt)}</td>
                     <td class="faint">{fmtDate(b.sentAt)}</td>
+                    <td style="text-align:right">
+                      {b.status === 'draft' ? (
+                        <form
+                          method="post"
+                          action={`/broadcasts/${b.id}/delete`}
+                          onsubmit={CONFIRM_DELETE_DRAFT}
+                          style="margin:0"
+                        >
+                          <button class="btn sm danger">Delete</button>
+                        </form>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -286,6 +302,22 @@ mail.get('/broadcasts', async (c) => {
       </div>
     </Layout>,
   )
+})
+
+/**
+ * Delete a draft. Only a draft: scheduled mail is about to go out, and sent or
+ * cancelled mail carries history, so `deleteDraft` refuses anything else.
+ */
+mail.post('/broadcasts/:id/delete', async (c) => {
+  const db = getDb(c.env)
+  const id = Number(c.req.param('id'))
+  const result = await deleteDraft(db, id)
+  if (!result.ok) {
+    if (result.missing) return c.notFound()
+    const msg = `Not deleted: ${result.reason}.`
+    return c.redirect(`/broadcasts?flash=${encodeURIComponent(msg)}&kind=warn`)
+  }
+  return c.redirect('/broadcasts?flash=Draft deleted.')
 })
 
 mail.get('/broadcasts/new', async (c) => {
@@ -665,6 +697,12 @@ mail.get('/broadcasts/:id', async (c) => {
             ) : null}
             <WebPanel env={c.env} b={b} topics={topics} mode="draft" />
             <CouncilSide review={await councilSide(c.env, db, { kind: 'broadcast', id })} />
+            <div class="side-sec">
+              <h3>Danger zone</h3>
+              <button class="btn danger" form="delete-draft">
+                Delete draft
+              </button>
+            </div>
           </>
         }
         foot={
@@ -673,6 +711,17 @@ mail.get('/broadcasts/:id', async (c) => {
             <PreviewButton to={previewAddress(c.env)} />
             <button class="btn primary">Save</button>
           </>
+        }
+        // Forms cannot nest, so delete is its own form reached by id: it never
+        // submits or saves the editor.
+        extra={
+          <form
+            id="delete-draft"
+            method="post"
+            action={`/broadcasts/${id}/delete`}
+            onsubmit={CONFIRM_DELETE_DRAFT}
+            hidden
+          />
         }
       >
         <Subject value={b.subject} />
