@@ -58,6 +58,13 @@ but there is a migration to apply and four things to do on your first visit.
 
 ### Added
 
+- **The console on an iPhone feels like an app.** A tab bar at the bottom (Home,
+  Audience, Mail, Analytics, Money), the section's pages as a strip you swipe,
+  every other screen behind More, and a back chevron one level down. Add it to
+  the Home Screen (Share, Add to Home Screen) and it opens full screen with its
+  own icon. Text follows the phone's text size, Increase Contrast and Reduce
+  Motion; buttons are 44pt; fields no longer zoom the page. The composer hides
+  the tab bar while you write. Nothing changes on a wide screen.
 - **Purchase mail that sends itself when your store says so.** Point your store's
   purchase webhook at `POST /api/purchases` with a key of the new `purchases`
   scope. Each checkout books one sale per row, ends the "buy this" series you

@@ -1,0 +1,15 @@
+{
+  "name": "Kōlea",
+  "short_name": "Kōlea",
+  "description": "Your email list: broadcasts, sequences and the people on it.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F9F7EF",
+  "theme_color": "#F9F7EF",
+  "icons": [
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/img/tile-dark.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }
+  ]
+}
