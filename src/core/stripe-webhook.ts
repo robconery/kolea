@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
-import { saleItems, stripePrices, stripeProducts, stripeEvents } from '../db/schema.ts'
+import { saleItems, sales, stripePrices, stripeProducts, stripeEvents } from '../db/schema.ts'
 import type { Env } from '../types.ts'
 import { recordConversion } from './conversions.ts'
 import { type SaleResult, recordSale } from './sales.ts'
@@ -12,7 +12,6 @@ import {
   type StripeInvoice,
   type StripeLineItem,
   type StripeList,
-  type StripePaymentIntent,
   type StripePriceObject,
   type StripeProductObject,
   type StripeSubscriptionObject,
@@ -23,6 +22,16 @@ import {
   subscriptionOf,
 } from './stripe-client.ts'
 import { emailFor } from './stripe.ts'
+import {
+  chargeForInvoice,
+  foldInvoiceSale,
+  invoiceForCharge,
+  invoiceMeta,
+  invoiceWithPayments,
+  isPermanentStripeError,
+  isRenewal,
+  latestChargeOf,
+} from './stripe-invoices.ts'
 import {
   applyPremiumCheckout,
   closePremiumCheckout,
@@ -39,7 +48,11 @@ import {
  * whichever event we learned about it from. `recordSale` is idempotent on that
  * id, so the webhook and the reconcile converge on one row instead of booking
  * the same money twice. Any handler that cannot resolve a charge id has to think
- * hard before inventing a different key — see `chargeIdFor`.
+ * hard before inventing a different key — see `core/stripe-invoices.ts`, which
+ * is where an invoice finds its charge and a charge finds its invoice.
+ *
+ * A subscription renewing on its own is booked like any sale but credits no
+ * campaign and records no conversion (`isRenewal`).
  *
  * Nothing here sends mail. A webhook records what happened; deciding to mail
  * somebody about it is a separate, deliberate act (CLAUDE.md).
@@ -344,6 +357,20 @@ async function onCharge(
   // that was never returned. Only a fully refunded charge changes the status.
   const fullyRefunded = charge.refunded || charge.amount_refunded >= charge.amount
 
+  // Only a charge we have not booked yet needs its invoice: a booked one already
+  // carries what the invoice said, and the lookup is a round trip per payment.
+  const known = await db
+    .select({ id: sales.id })
+    .from(sales)
+    .where(eq(sales.externalId, charge.id))
+    .get()
+  const invoice = known ? null : await invoiceBehindCharge(env, charge)
+  // An invoice that got here first, and could not name this charge, booked the
+  // money under its own id. Bring it onto the charge before booking, so this
+  // finds that row instead of writing a second one.
+  const folded = invoice ? await foldInvoiceSale(db, invoice.id, charge.id) : 'none'
+  const renewal = isRenewal(invoice?.billing_reason)
+
   const result = await recordSale(db, {
     email,
     name: charge.billing_details?.name ?? null,
@@ -351,12 +378,16 @@ async function onCharge(
     currency: charge.currency,
     product: charge.description,
     externalId: charge.id,
-    campaignSlug: charge.metadata?.campaign ?? null,
+    // A renewal credits nobody: no campaign named on it, none inferred from a
+    // touch. The money still counts in every revenue total.
+    campaignSlug: renewal ? null : (charge.metadata?.campaign ?? null),
+    ...(renewal ? { attribution: 'explicit' as const } : {}),
     status: fullyRefunded ? 'refunded' : 'paid',
     occurredAt: new Date(charge.created * 1000),
     meta: {
       source: 'stripe:webhook',
       stripeCustomer: charge.customer,
+      ...(invoice ? invoiceMeta(invoice) : {}),
       ...(charge.amount_refunded ? { amountRefunded: charge.amount_refunded } : {}),
     },
   })
@@ -365,9 +396,28 @@ async function onCharge(
   // already on `sales.status` for accounting. The charge event carries no line
   // items, so the kind falls back to the synced catalog; `checkout.session.
   // completed` will have attached the basket already if it got here first.
+  // A renewal records none at all; `recordConversion` reads that off the sale.
   if (result.saleId) await recordConversion(db, result.saleId)
 
-  return saleOutcome(result, refundEvent ? 'refund' : 'charge')
+  const outcome = saleOutcome(result, refundEvent ? 'refund' : 'charge')
+  return folded === 'none' ? outcome : { ...outcome, note: `${outcome.note}; invoice-keyed sale ${folded}` }
+}
+
+/**
+ * The invoice a charge paid, for the webhook.
+ *
+ * A transient Stripe failure is thrown: the 500 asks Stripe to redeliver, and
+ * booking now without the invoice could credit a renewal to an email. A 4xx —
+ * a restricted key without invoice access — will never succeed, so the charge
+ * is booked without it rather than failing forever and booking nothing.
+ */
+async function invoiceBehindCharge(env: Env, charge: StripeCharge): Promise<StripeInvoice | null> {
+  try {
+    return await invoiceForCharge(env, charge)
+  } catch (err) {
+    if (isPermanentStripeError(err)) return null
+    throw err
+  }
 }
 
 /**
@@ -463,11 +513,32 @@ async function onInvoicePaid(env: Env, db: Db, invoice: StripeInvoice): Promise<
   const email = invoice.customer_email ?? (await customerEmail(env, invoice.customer))
   if (!email) return { status: 'ignored', note: 'no email on the invoice or its customer' }
 
-  const { externalId, viaCharge } = await invoiceExternalId(env, invoice)
+  // The webhook body leaves `payments` out on this API version, so the charge has
+  // to be asked for. Any failure here is thrown, never swallowed: falling back to
+  // the invoice id is exactly how one renewal became two sales.
+  const chargeId = await chargeForInvoice(env, await invoiceWithPayments(env, invoice))
+  // Only an invoice nothing was charged for (paid out of band, or from credit)
+  // is keyed on itself: no charge means no `charge.succeeded` to collide with.
+  const externalId = chargeId ?? invoice.id
+  // A row booked under the invoice id before this fix, or before the charge
+  // existed, is brought onto the charge first, so this lands on it.
+  const folded = chargeId ? await foldInvoiceSale(db, invoice.id, chargeId) : 'none'
+
   const subscription = subscriptionOf(invoice)
+  const renewal = isRenewal(invoice.billing_reason)
   // Members: a Premium payment says so on the sale, so revenue reports can tell
   // memberships from products. Null when the checkout event has not landed yet.
   const premiumId = await premiumSubscriptionId(db, subscription)
+
+  const meta = {
+    source: 'stripe:webhook',
+    stripeCustomer: invoice.customer,
+    ...invoiceMeta(invoice),
+    ...(premiumId ? { premiumSubscriptionId: premiumId } : {}),
+    // Says whether this row shares a key with the reconcile or not. Without it,
+    // an invoice keyed on `in_…` is indistinguishable from one keyed on `ch_…`.
+    keyedOn: chargeId ? 'charge' : 'invoice',
+  }
 
   const result = await recordSale(db, {
     email,
@@ -476,36 +547,45 @@ async function onInvoicePaid(env: Env, db: Db, invoice: StripeInvoice): Promise<
     currency: invoice.currency,
     product: invoice.lines?.data[0]?.description ?? null,
     externalId,
-    campaignSlug: invoice.metadata?.campaign ?? null,
+    // A renewal credits nobody — see `isRenewal`. Still a sale, still revenue.
+    campaignSlug: renewal ? null : (invoice.metadata?.campaign ?? null),
+    ...(renewal ? { attribution: 'explicit' as const } : {}),
     occurredAt: new Date(invoice.created * 1000),
-    meta: {
-      source: 'stripe:webhook',
-      stripeCustomer: invoice.customer,
-      invoice: invoice.id,
-      invoiceNumber: invoice.number ?? null,
-      billingReason: invoice.billing_reason ?? null,
-      ...(subscription ? { subscription } : {}),
-      ...(premiumId ? { premiumSubscriptionId: premiumId } : {}),
-      // Says whether this row shares a key with the reconcile or not. Without it,
-      // an invoice keyed on `in_…` is indistinguishable from one keyed on `ch_…`.
-      keyedOn: viaCharge ? 'charge' : 'invoice',
-    },
+    meta,
   })
 
   if (!result.saleId) return saleOutcome(result, 'invoice')
 
+  // The charge got here first and booked the money without the invoice's facts.
+  // Fill them in — the billing reason is what `recordConversion` reads next.
+  if (result.status === 'duplicate') await mergeSaleMeta(db, result.saleId, meta)
+
   const attached = await attachSaleItems(db, result.saleId, invoice.lines?.data ?? [])
 
-  // The renewal path. The live line items carry `price.recurring.interval`, which
-  // is the ONLY reliable way to tell a yearly subscription from a one-off — see
-  // the note in `core/conversions.ts`.
+  // The live line items carry `price.recurring.interval`, which is the ONLY
+  // reliable way to tell a yearly subscription from a one-off — see the note in
+  // `core/conversions.ts`. A renewal comes back `renewal` and records nothing.
   const conv = await recordConversion(db, result.saleId, invoice.lines?.data ?? [])
 
   return {
     status: 'processed',
     saleId: result.saleId,
-    note: `invoice ${result.status}${subscription ? ' (subscription)' : ''}, ${attached} line item(s) attached, conversion ${conv.status}${conv.kindSlug ? ` (${conv.kindSlug})` : ''}`,
+    note: `invoice ${result.status}${subscription ? ' (subscription)' : ''}${folded === 'none' ? '' : `, invoice-keyed sale ${folded}`}, ${attached} line item(s) attached, conversion ${conv.status}${conv.kindSlug ? ` (${conv.kindSlug})` : ''}`,
   }
+}
+
+/**
+ * Add what an invoice knows to a sale the charge booked. The sale's own keys win
+ * except the invoice facts, which the charge could only have copied from here.
+ */
+async function mergeSaleMeta(db: Db, saleId: number, meta: Record<string, unknown>): Promise<void> {
+  const row = await db.select({ meta: sales.meta }).from(sales).where(eq(sales.id, saleId)).get()
+  if (!row) return
+  const { source: _source, stripeCustomer: _customer, ...facts } = meta
+  await db
+    .update(sales)
+    .set({ meta: { ...row.meta, ...facts } })
+    .where(eq(sales.id, saleId))
 }
 
 // ───────────────────────────────────────────────── helpers
@@ -519,44 +599,10 @@ async function onInvoicePaid(env: Env, db: Db, invoice: StripeInvoice): Promise<
 async function chargeIdFor(env: Env, paymentIntentId: string | null): Promise<string | null> {
   if (!paymentIntentId) return null
   try {
-    const intent = await stripeGet<StripePaymentIntent>(
-      env,
-      `/payment_intents/${paymentIntentId}`,
-      {},
-    )
-    return idOf(intent.latest_charge)
+    return await latestChargeOf(env, paymentIntentId)
   } catch {
     return null
   }
-}
-
-/**
- * What to key an invoice's sale on.
- *
- * ⚠️ This API version removed `invoice.charge` and `invoice.payment_intent`. The
- * payment hangs off `payments.data[].payment` instead, and reaching for the old
- * flat fields yields `undefined` rather than an error — which would silently key
- * every renewal on the invoice id and double-count it against the reconcile.
- *
- * Falling back to the invoice id is safe only when there is no payment intent at
- * all: no payment intent means no charge, which means `charge.succeeded` will
- * never fire for this money and there is nothing to collide with.
- */
-async function invoiceExternalId(
-  env: Env,
-  invoice: StripeInvoice,
-): Promise<{ externalId: string; viaCharge: boolean }> {
-  for (const payment of invoice.payments?.data ?? []) {
-    if (payment.status !== 'paid') continue
-
-    const direct = idOf(payment.payment?.charge)
-    if (direct) return { externalId: direct, viaCharge: true }
-
-    const intentId = idOf(payment.payment?.payment_intent)
-    const chargeId = await chargeIdFor(env, intentId)
-    if (chargeId) return { externalId: chargeId, viaCharge: true }
-  }
-  return { externalId: invoice.id, viaCharge: false }
 }
 
 async function customerEmail(env: Env, customerId: string | null): Promise<string | null> {

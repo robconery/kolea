@@ -628,6 +628,13 @@ a price. `startCheckout` writes a `store_checkouts` row with the converting
 post, then opens a payment-mode Checkout. The same `checkout.session.completed`
 path books the sale and `completeStoreCheckout` marks the row. No mail is sent.
 Each paid Premium invoice is a `sales` row by the same path.
+**Invoices and charges:** ⭐ one payment, one sale, keyed on the charge.
+On the pinned API version the `invoice.paid` body has no `payments` and a
+charge has no `invoice`, so `core/stripe-invoices.ts` asks Stripe for the other
+side (`GET /invoices/:id?expand[]=payments`, `GET /invoice_payments?payment[payment_intent]=…`)
+and folds any `in_…`-keyed sale onto its `ch_…` one before booking. A
+`subscription_cycle` invoice is a renewal: a sale with no campaign, and
+`recordConversion` refuses it (`meta.billingReason`).
 **History:** `core/sale-import.ts` books past sales from a CSV, 100 lines an
 upload, idempotent, with no mail, no automation and no inferred attribution.
 **Safety net:** the 09:17 UTC cron walks the same charges again and catches what
