@@ -8,6 +8,7 @@ import { api } from './api/routes.ts'
 import { apiV1 } from './api/v1/index.ts'
 import { tracking } from './api/tracking.ts'
 import { salesApi } from './api/sales.ts'
+import { purchasesApi } from './api/purchases.ts'
 import { withActivitySource } from './core/activity.ts'
 import { advanceTakes } from './core/ai/takes.ts'
 import { retryDelaySeconds } from './core/backoff.ts'
@@ -21,6 +22,7 @@ import {
   UnrecordedSendError,
 } from './core/sending.ts'
 import { recordTickFailure, tickSequences } from './core/sequences.ts'
+import { QUERIES_PER_PURCHASE_MAIL, sendDuePurchaseMail } from './core/purchase-events.ts'
 import { isTrackingHost } from './core/tracking-host.ts'
 import { syncStripeCatalog } from './core/stripe-catalog.ts'
 import { syncStripe } from './core/stripe.ts'
@@ -76,6 +78,7 @@ import { sameOriginWrites } from './web/same-origin.ts'
 import { teamAdmin } from './web/admin-team.tsx'
 import { isSiteHost, site } from './web/site.tsx'
 import { prefs } from './web/prefs.tsx'
+import { signupLinkPages } from './web/signup-link.tsx'
 import { seed } from './web/seed.tsx'
 
 const app = new Hono<{ Bindings: Env }>()
@@ -139,10 +142,14 @@ app.get('/robots.txt', (c) => c.text('User-agent: *\nDisallow: /\n'))
 // it was refused. Ahead of the routers so it wraps them (`web/audit.ts`).
 app.use('/api/send', auditWrites('key'))
 app.use('/api/sales', auditWrites('key'))
+app.use('/api/purchases', auditWrites('key'))
 // The REST API: every write a key makes, refusals included. GETs pass through.
 app.use('/api/v1/*', auditWrites('key'))
 
 app.route('/', prefs)
+// `/j/:token` — the one-click signup link from a purchase mail. The token is
+// the credential. ⚠️ Production needs a Cloudflare Access **Bypass** for `/j/*`.
+app.route('/', signupLinkPages)
 app.route('/', testimonialForm)
 // The pixel and tracked links. Always answered here, on `PUBLIC_URL`'s host, even
 // once `TRACKING_HOST` moves new mail elsewhere: every link sent before that
@@ -157,6 +164,9 @@ app.route('/', api)
 app.route('/', formsApi)
 // Bearer-authenticated inside — your checkout posts here, not a browser.
 app.route('/', salesApi)
+// The store's purchase and refund events. Bearer-authenticated (`purchases`
+// scope) inside, under the existing `/api/*` Access Bypass.
+app.route('/', purchasesApi)
 // Serving media is public (the URLs go into email); uploading is guarded inside.
 app.route('/', mediaRoutes)
 // `/d/:token` is public — a form's file, and the link arrives in somebody's
@@ -379,6 +389,17 @@ export default {
           } catch {
             /* D1 itself is down; nothing more can be written this minute */
           }
+        }
+
+        // Purchase notes that have waited out their delay. After the sequences
+        // and before the broadcast pages, on what the budget has left: a
+        // buyer's thank-you is one mail and should not wait behind a send of
+        // thousands, but a busy minute just leaves it for the next.
+        try {
+          const n = budget.fits(QUERIES_PER_PURCHASE_MAIL, 20, 10)
+          budget.spend((await sendDuePurchaseMail(env, db, now, n)) * QUERIES_PER_PURCHASE_MAIL + 10)
+        } catch {
+          /* each note reschedules itself; next minute */
         }
 
         // Caught like the tick: a page the database refused must not take the

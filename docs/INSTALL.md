@@ -339,6 +339,10 @@ bunx wrangler secret put MCP_PATH_SECRET       --env production
 # Any long random string: openssl rand -hex 32. Changing it signs everyone out.
 bunx wrangler secret put MEMBER_SESSION_SECRET --env production
 
+# Only if purchase mail carries a one-click signup link ({{signup_link}}).
+# openssl rand -hex 32. Changing it retires every link already sent.
+bunx wrangler secret put SIGNUP_LINK_SECRET --env production
+
 # Only if you want to save your own model key on System → AI.
 # openssl rand -hex 32. Changing it makes saved keys unreadable until pasted again.
 bunx wrangler secret put AI_KEY_ENCRYPTION_SECRET --env production
@@ -366,7 +370,7 @@ against the team's live JWKS (cached per isolate, forced refetch on an unknown
 key id), `alg` pinned to `RS256`, plus audience, issuer, `exp` and `nbf`.
 Presence of the header proves nothing and is never treated as proof.
 
-**Create one Allow app**, then **thirteen Bypass apps**: eight for readers and
+**Create one Allow app**, then **fourteen Bypass apps**: nine for readers and
 machines, and five so an agent can be added by URL.
 
 | App | Path | Policy | Why |
@@ -376,6 +380,7 @@ machines, and five so an agent can be added by URL.
 | Forms | `list.example.com/f/*` | **Bypass** — everyone | Signup posts from your own site |
 | Preferences | `list.example.com/p/*` | **Bypass** — everyone | The reader's preference center |
 | Downloads | `list.example.com/d/*` | **Bypass** — everyone | Lead-magnet files; the grant token is the auth |
+| Signup links | `list.example.com/j/*` | **Bypass** — everyone | One-click join from a purchase mail; the signed token is the auth |
 | Media | `list.example.com/media/*` | **Bypass** — everyone | Images embedded in sent mail, and the icons on reader-facing pages |
 | API | `list.example.com/api/*` | **Bypass** — everyone | Bearer-key authenticated inside |
 | Webhooks | `list.example.com/webhooks/*` | **Bypass** — everyone | Signature-verified inside |

@@ -3,6 +3,7 @@ import type { Db } from '../db/index.ts'
 import type { DocNode } from '../db/schema.ts'
 import {
   messages,
+  purchaseTemplates,
   sequenceEnrollments,
   sequenceExits,
   sequenceOptouts,
@@ -850,6 +851,13 @@ export async function deleteSequence(
   // ON DELETE SET NULL that way — the column is NO ACTION in the real database
   // whatever the schema says. Clear the pointers here or this delete throws.
   await db.update(sequences).set({ nextSequenceId: null }).where(eq(sequences.nextSequenceId, id))
+  // ⚠️ The same trap, the same fix: `purchase_templates.signup_sequence_id`
+  // also arrived by ALTER TABLE. A template pointing here reads as "no
+  // sequence" afterwards, which is what set null would have meant.
+  await db
+    .update(purchaseTemplates)
+    .set({ signupSequenceId: null })
+    .where(eq(purchaseTemplates.signupSequenceId, id))
   await db.delete(sequences).where(eq(sequences.id, id))
   return { ok: true }
 }

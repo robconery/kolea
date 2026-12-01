@@ -939,3 +939,98 @@ contains it. Every review is kept.
 
 16.7 Launch Studio walks one launch through seven steps in order and refuses to skip
 ahead. It makes a campaign and a paused sequence, and sends nothing.
+
+## 17. Purchase mail from the store
+
+17.1 `POST /api/purchases` takes a bearer key with the `purchases` scope (or `admin`).
+Any other key, or none, is refused with 401. A body that is not a valid event is refused
+with 422 and a `reason` naming the field. Only a failure a retry could fix (the database
+refusing) answers 5xx; everything understood answers 200 with
+`{ ok: true, status, reason? }`, `status` one of `queued`, `duplicate`, `refunded`,
+`skipped`, `recorded_late`.
+
+17.2 An event names `event` (`purchase` or `refund`), `order` (the checkout key), `email`,
+`source` (`stripe`, `thrivecart`, `manual`) and `created_at`. A purchase names what was
+bought as `offer` (the top item's slug) and/or `items`, one per checkout row:
+`{ order, offer, title, amount_cents }`. `name`, `title`, `amount_cents` (the checkout
+total), `currency` and `access_url` (where the top item opens) are optional.
+
+17.3 One checkout is one purchase event: the same purchase posted again answers
+`duplicate` and changes nothing. A refund is keyed on the checkout and the rows it names,
+so a checkout can be refunded a row at a time.
+
+17.4 A purchase books one sale per row, its external id the row's order number, each
+counted once for conversions. A buyer not on file is created `pending` with source
+`sale`. No purchase subscribes anybody to the newsletter or starts a subscribe-triggered
+sequence, and an existing subscriber's status is unchanged.
+
+17.5 One purchase mail per checkout. The winning row is the highest-priced row still
+paid, the first seen on a tie. Its mail is: the template picked for its product, else a
+template keyed to its slug, else the template for its product's kind, else the `*`
+template. An inactive template is never picked. No template, no mail: the event answers
+`skipped` with the reason.
+
+17.6 The signup link's sequence is the product's choice unless it inherits, then the
+template's unless it inherits, then the `*` template's, else none. "No sequence" is an
+explicit choice at every level, distinct from inheriting.
+
+17.7 Buying a product cancels the buyer's active enrollment in each sequence on the
+winning product's stop list, with reason `purchase`. It writes no sequence opt-out, and
+applies whether or not a mail is sent.
+
+17.8 No purchase mail is sent when automatic sending is off on the template or the
+product, when the source is `manual` and the template does not send for manual orders,
+or when `created_at` is older than the late window (default 24 hours: the sales are
+booked and the event answers `recorded_late`).
+
+17.9 The purchase mail waits the configured delay (default 10 minutes), counted from the purchase time and never earlier than its arrival, and is sent by the
+minutely tick; a delay of 0 sends at once. A second purchase by the same buyer while a
+mail waits is folded in: one mail for both, its winner chosen across all their rows, and
+every other row named in `{{other_items}}`. A purchase by a buyer who was sent a purchase
+mail in the last 24 hours books its sales and sends no second mail (`skipped`).
+
+17.10 Purchase mail is transactional: only a hard bounce or a complaint stops it, so a
+buyer who is not on the list, or left it, still receives it. It merges `{{first_name}}`,
+`{{name}}`, `{{email}}`, `{{offer_name}}` (the winner), `{{other_items}}`,
+`{{access_url}}` (from the event, else `ACCOUNT_URL`), `{{account_url}}`, `{{downloads}}`,
+`{{discord_url}}` and `{{signup_link}}`.
+
+17.11 Sales recorded by Kōlea's own Stripe webhook or sync never send purchase mail by
+themselves. The operator's button on the sale still does.
+
+17.12 A refund marks the rows it names refunded (every row, when it names none). Once
+every row of a checkout is refunded, its unsent mail is cancelled, its signup link stops
+working, and the enrollment that link started is ended. A partial refund leaves the link
+working and drops the row from a mail that has not gone yet; it ends the link's
+enrollment only when the refunded row is the one whose sequence the link started. No
+refund unsubscribes anybody from anything else.
+
+17.13 A refund that arrives before its purchase is kept. The purchase, when it comes,
+books those rows refunded and sends nothing for them; with every row refunded there is no
+mail and no link. A purchase posted again after a refund is a `duplicate`.
+
+17.14 A signup link's token is an HMAC-SHA256, under `SIGNUP_LINK_SECRET`, of the link,
+the buyer and the sale. With no secret there are no links: `{{signup_link}}` is empty.
+
+17.15 `GET` and `HEAD` of `/j/<token>` change nothing. A live link shows the buyer's
+masked address and one button. An unknown, tampered or revoked token gets a polite page
+with status 404 and changes nothing.
+
+17.16 Confirming is a `POST` from that page carrying the nonce it was rendered with,
+from the same site. It makes a `pending` buyer `active` and confirmed, and an
+`unsubscribed` one `active` again, logged as a resubscribe. A bounced, complained or
+suppressed address is left as it is and told to reply to the email. The buyer is enrolled
+in the link's sequence only if the sequence is active and they were never enrolled in
+it; no other sequence is started. Then the thank-you page shows the template's copy,
+filling `{{first_name}}` and `{{sequence_name}}`, or the default copy.
+
+17.17 A link confirms once. Using it again shows the thank-you and changes nothing. A
+forwarded link signs up the buyer it was issued to, never the person who clicked.
+
+17.18 The confirm page presses its own button only when the tab is visible, at least
+600 ms after it loaded, after a trusted pointer, touch, wheel, scroll or key event. A
+page load alone never confirms. Without script the button works.
+
+17.19 The operator sets each template's kind, automatic sending, manual-order sending,
+signup sequence, stop list and thank-you copy, and each product's kind and overrides, on
+the console with no deploy. The products screen lists every offer slug Kōlea has seen.

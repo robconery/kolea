@@ -222,6 +222,14 @@ export interface Env {
    */
   MEMBER_SESSION_SECRET?: string
   /**
+   * Signs the one-click signup links in purchase mail (`/j/<token>`), so a
+   * link can only ever sign up the buyer it was issued to. A secret, not a
+   * var: any long random string. Unset turns the links off cleanly:
+   * `{{signup_link}}` is empty and `/j/…` says the link is not recognised.
+   * Rotating it retires every link already sent.
+   */
+  SIGNUP_LINK_SECRET?: string
+  /**
    * Which payment port Premium uses (`core/premium-billing.ts`). Unset — the
    * production default — is the real Stripe adapter, which needs
    * `STRIPE_SECRET_KEY` to be allowed to create Checkout Sessions (the

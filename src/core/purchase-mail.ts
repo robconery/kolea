@@ -3,6 +3,8 @@ import type { Db } from '../db/index.ts'
 import {
   type DocNode,
   type MergeExtras,
+  type PurchaseKind,
+  type SignupMode,
   messages,
   purchaseTemplates,
   saleItems,
@@ -11,7 +13,9 @@ import {
   subscribers,
 } from '../db/schema.ts'
 import type { Env } from '../types.ts'
+import { type ResolvedPurchase, kindSlug, resolvePurchase } from './purchase-config.ts'
 import { dispatch } from './sending.ts'
+import { existingSignupUrl, issueSignupLink } from './signup-links.ts'
 import { escapeHtml, mergeFields } from './text.ts'
 
 /**
@@ -20,8 +24,11 @@ import { escapeHtml, mergeFields } from './text.ts'
  * This is the one place that turns "a sale exists" into "a person was thanked".
  * The Stripe webhook deliberately does not call it — a webhook records what
  * happened, and deciding to mail somebody about it is a separate act (CLAUDE.md).
- * Today that act is an operator pressing a button; the shape here is ready for a
- * per-template auto-send flag when that has been watched enough times to trust.
+ * That act is either an operator pressing a button, or the store posting a
+ * purchase event to `POST /api/purchases` for a product whose template has
+ * auto-send on (`core/purchase-events.ts`). Kōlea's own Stripe sales never
+ * auto-send: the store's event is the trigger, and two triggers for one order
+ * would be two thank-yous.
  *
  * Three facts hold this together:
  *
@@ -83,10 +90,19 @@ export interface TemplateInput {
   bodyMd?: string | null
   discordInviteUrl?: string | null
   isActive?: boolean
+  /** Set for a kind template; `offerSlug` is then derived (`kind:<kind>`) and ignored. */
+  kind?: PurchaseKind | null
+  autoSend?: boolean
+  sendOnManual?: boolean
+  signupMode?: SignupMode
+  signupSequenceId?: number | null
+  stopSequenceIds?: number[]
+  landingTitle?: string | null
+  landingBodyMd?: string | null
 }
 
 export async function createTemplate(db: Db, input: TemplateInput): Promise<number | null> {
-  const slug = normalizeSlug(input.offerSlug)
+  const slug = input.kind ? kindSlug(input.kind) : normalizeSlug(input.offerSlug)
   if (!slug || !input.name.trim() || !input.subject.trim()) return null
 
   const inserted = await db
@@ -99,6 +115,14 @@ export async function createTemplate(db: Db, input: TemplateInput): Promise<numb
       bodyMd: input.bodyMd ?? null,
       discordInviteUrl: emptyToNull(input.discordInviteUrl),
       isActive: input.isActive ?? true,
+      kind: input.kind ?? null,
+      autoSend: input.autoSend ?? true,
+      sendOnManual: input.sendOnManual ?? true,
+      signupMode: input.signupMode ?? 'inherit',
+      signupSequenceId: input.signupMode === 'sequence' ? (input.signupSequenceId ?? null) : null,
+      stopSequenceIds: input.stopSequenceIds ?? [],
+      landingTitle: emptyToNull(input.landingTitle),
+      landingBodyMd: emptyToNull(input.landingBodyMd),
       createdAt: new Date(),
     })
     // A second template for one offer is a mistake, not a merge: the unique index
@@ -116,7 +140,12 @@ export async function updateTemplate(
   patch: Partial<TemplateInput>,
 ): Promise<void> {
   const set: Record<string, unknown> = { updatedAt: new Date() }
-  if (patch.offerSlug !== undefined) set.offerSlug = normalizeSlug(patch.offerSlug)
+  if (patch.kind !== undefined) set.kind = patch.kind
+  if (patch.kind) set.offerSlug = kindSlug(patch.kind)
+  // An emptied slug field is a slip, not a rename to nothing.
+  else if (patch.offerSlug !== undefined && normalizeSlug(patch.offerSlug)) {
+    set.offerSlug = normalizeSlug(patch.offerSlug)
+  }
   if (patch.name !== undefined) set.name = patch.name.trim()
   if (patch.subject !== undefined) set.subject = patch.subject.trim()
   if (patch.bodyJson !== undefined) set.bodyJson = patch.bodyJson
@@ -125,6 +154,17 @@ export async function updateTemplate(
     set.discordInviteUrl = emptyToNull(patch.discordInviteUrl)
   }
   if (patch.isActive !== undefined) set.isActive = patch.isActive
+  if (patch.autoSend !== undefined) set.autoSend = patch.autoSend
+  if (patch.sendOnManual !== undefined) set.sendOnManual = patch.sendOnManual
+  if (patch.signupMode !== undefined) {
+    set.signupMode = patch.signupMode
+    // A stale id under `none` or `inherit` would come back to life the day the
+    // mode flips, so it is only ever kept beside `sequence`.
+    set.signupSequenceId = patch.signupMode === 'sequence' ? (patch.signupSequenceId ?? null) : null
+  }
+  if (patch.stopSequenceIds !== undefined) set.stopSequenceIds = patch.stopSequenceIds
+  if (patch.landingTitle !== undefined) set.landingTitle = emptyToNull(patch.landingTitle)
+  if (patch.landingBodyMd !== undefined) set.landingBodyMd = emptyToNull(patch.landingBodyMd)
 
   await db.update(purchaseTemplates).set(set).where(eq(purchaseTemplates.id, id))
 }
@@ -173,6 +213,7 @@ export async function purchasedItems(db: Db, saleId: number): Promise<PurchasedI
     .select({
       description: saleItems.description,
       productId: saleItems.stripeProductId,
+      offerSlug: saleItems.offerSlug,
     })
     .from(saleItems)
     .where(eq(saleItems.saleId, saleId))
@@ -197,7 +238,9 @@ export async function purchasedItems(db: Db, saleId: number): Promise<PurchasedI
     const product = item.productId ? byId.get(item.productId) : undefined
     const meta = (product?.metadata ?? {}) as ProductMeta
     out.push({
-      sku: meta.sku ?? null,
+      // A Stripe line's sku comes from the catalog; a purchase event's line
+      // carries the store's offer slug itself. Either is the template key.
+      sku: meta.sku ?? item.offerSlug ?? null,
       title: product?.name ?? item.description ?? 'your purchase',
       file: meta.file ?? null,
     })
@@ -244,10 +287,19 @@ export async function purchaseExtras(
   saleId: number,
   template: TemplateRow | undefined,
   account: string | null,
+  signupLink: string | null = null,
+  note?: PurchaseNote,
 ): Promise<MergeExtras> {
-  const items = await purchasedItems(db, saleId)
+  const items: PurchasedItem[] = []
+  for (const id of note?.saleIds ?? [saleId]) items.push(...(await purchasedItems(db, id)))
+  const sale = await db.select({ meta: sales.meta }).from(sales).where(eq(sales.id, saleId)).get()
+  const access = typeof sale?.meta?.accessUrl === 'string' ? sale.meta.accessUrl.trim() : ''
 
-  const offerName = formatList(items.map((i) => i.title)) || 'your purchase'
+  // A note names its winner and lists the rest in `{{other_items}}`; a plain
+  // sale names its whole basket, as it always has.
+  const offerName = note
+    ? note.offerName
+    : formatList(items.map((i) => i.title)) || 'your purchase'
   const downloads: DownloadLink[] = items
     .filter((i) => i.file)
     .map((i) => ({ title: i.title, url: null }))
@@ -257,7 +309,31 @@ export async function purchaseExtras(
     account_url: account ?? '',
     downloads: renderDownloads(downloads, account),
     discord_url: template?.discordInviteUrl ?? '',
+    // Where this purchase opens, as the store said in its event; the general
+    // dashboard when it said nothing.
+    access_url: access || account || '',
+    // Empty when links are off or the order was refunded, so a template can
+    // carry the placeholder unconditionally.
+    signup_link: signupLink ?? '',
+    other_items: note && note.otherItems.length > 0 ? `and ${formatList(note.otherItems)}` : '',
   }
+}
+
+/**
+ * One purchase mail covering several sales: every row of a checkout, and any
+ * other checkout by the same buyer that arrived while the first mail waited.
+ * Built by `core/purchase-events.ts`, which has already chosen the winner
+ * (the highest-priced row) and the template its product resolves to.
+ */
+export interface PurchaseNote {
+  template: TemplateRow
+  matchedSlug: string | null
+  /** Every sale covered, the winner's first. */
+  saleIds: number[]
+  /** The winner's title: `{{offer_name}}`. */
+  offerName: string
+  /** Everybody else's titles: `{{other_items}}` reads "and X, Y". */
+  otherItems: string[]
 }
 
 /**
@@ -336,44 +412,27 @@ function formatList(names: string[]): string {
 // ───────────────────────────────────────────────── choosing the template
 
 /**
- * The template for a sale: the first sku on it that has an active template of
- * its own, else the active fallback.
+ * Everything `resolvePurchase` decides, for one sale: its basket's skus in
+ * order, through product overrides, sku templates, kind templates and `'*'`.
  *
  * "First matching wins" rather than "one mail per line item", because a basket
  * is one purchase and one thank-you. A bundle that spans two offers gets the
  * mail for whichever of them was configured — and `{{offer_name}}` still names
  * everything they bought.
  */
+export async function resolveForSale(db: Db, saleId: number): Promise<ResolvedPurchase> {
+  const items = await purchasedItems(db, saleId)
+  const skus = [...new Set(items.flatMap((i) => (i.sku ? [i.sku] : [])))]
+  return await resolvePurchase(db, skus)
+}
+
+/** The template for a sale, and the slug that chose it. */
 export async function templateForSale(
   db: Db,
   saleId: number,
 ): Promise<{ template: TemplateRow | undefined; matchedSlug: string | null }> {
-  const items = await purchasedItems(db, saleId)
-  const skus = [...new Set(items.flatMap((i) => (i.sku ? [i.sku] : [])))]
-
-  if (skus.length > 0) {
-    const rows = await db
-      .select()
-      .from(purchaseTemplates)
-      .where(
-        and(inArray(purchaseTemplates.offerSlug, skus.slice(0, 90)), eq(purchaseTemplates.isActive, true)),
-      )
-      .all()
-    // Walk `skus`, not `rows`, so the winner is decided by basket order rather
-    // than by whatever order the database felt like returning.
-    for (const sku of skus) {
-      const hit = rows.find((r) => r.offerSlug === sku)
-      if (hit) return { template: hit, matchedSlug: sku }
-    }
-  }
-
-  const fallback = await db
-    .select()
-    .from(purchaseTemplates)
-    .where(and(eq(purchaseTemplates.offerSlug, FALLBACK_SLUG), eq(purchaseTemplates.isActive, true)))
-    .get()
-
-  return { template: fallback, matchedSlug: fallback ? FALLBACK_SLUG : null }
+  const { template, matchedSlug } = await resolveForSale(db, saleId)
+  return { template, matchedSlug }
 }
 
 // ───────────────────────────────────────────────── preview and send
@@ -401,9 +460,10 @@ export type PlanResult = { ok: true; plan: PurchaseMailPlan } | { ok: false; rea
  * and the MCP tool can show the operator the real answer before anything moves.
  */
 export async function planPurchaseMail(
-  env: Pick<Env, 'ACCOUNT_URL'>,
+  env: Pick<Env, 'ACCOUNT_URL' | 'SIGNUP_LINK_SECRET' | 'PUBLIC_URL'>,
   db: Db,
   saleId: number,
+  opts: { signupLink?: string | null; note?: PurchaseNote } = {},
 ): Promise<PlanResult> {
   const sale = await db.select().from(sales).where(eq(sales.id, saleId)).get()
   if (!sale) return { ok: false, reason: `There is no sale #${saleId}.` }
@@ -415,7 +475,9 @@ export async function planPurchaseMail(
     .get()
   if (!sub) return { ok: false, reason: 'The sale has no subscriber to send to.' }
 
-  const { template, matchedSlug } = await templateForSale(db, saleId)
+  const { template, matchedSlug } = opts.note
+    ? { template: opts.note.template, matchedSlug: opts.note.matchedSlug }
+    : await templateForSale(db, saleId)
   if (!template) {
     return {
       ok: false,
@@ -424,7 +486,11 @@ export async function planPurchaseMail(
     }
   }
 
-  const extras = await purchaseExtras(db, saleId, template, accountUrl(env))
+  // Read-only here: the preview shows a link only once one exists, and the
+  // send issues it (`sendPurchaseMail`) before planning.
+  const signupLink =
+    opts.signupLink !== undefined ? opts.signupLink : await existingSignupUrl(env, db, saleId)
+  const extras = await purchaseExtras(db, saleId, template, accountUrl(env), signupLink, opts.note)
 
   const previous = await db
     .select({ id: messages.id })
@@ -469,9 +535,29 @@ export async function sendPurchaseMail(
   env: Env,
   db: Db,
   saleId: number,
-  opts: { resend?: boolean } = {},
+  opts: { resend?: boolean; note?: PurchaseNote; signupLink?: string | null } = {},
 ): Promise<SendResult> {
-  const planned = await planPurchaseMail(env, db, saleId)
+  // The signup link first, so the frozen extras carry it. Issued against the
+  // resolved product config, which is what decides the sequence it starts.
+  const sale = await db
+    .select({ subscriberId: sales.subscriberId })
+    .from(sales)
+    .where(eq(sales.id, saleId))
+    .get()
+  let signupLink: string | null = opts.signupLink ?? null
+  if (sale && opts.signupLink === undefined) {
+    const resolved = await resolveForSale(db, saleId)
+    if (resolved.template) {
+      signupLink = await issueSignupLink(env, db, {
+        saleId,
+        subscriberId: sale.subscriberId,
+        sequenceId: resolved.signupSequenceId,
+        templateId: resolved.template.id,
+      })
+    }
+  }
+
+  const planned = await planPurchaseMail(env, db, saleId, { signupLink, note: opts.note })
   if (!planned.ok) return planned
   const { plan } = planned
 

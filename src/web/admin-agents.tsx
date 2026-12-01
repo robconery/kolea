@@ -23,6 +23,7 @@ export const agentsAdmin = new Hono<{ Bindings: Env }>()
 const SCOPE_HELP: Record<KeyScope, string> = {
   send: 'Transactional mail and sales only (POST /api/send, /api/sales). For a checkout or another app.',
   read: 'Reads only. Cannot send and cannot reach MCP. For the REST API.',
+  purchases: "Purchase and refund events only (POST /api/purchases). For your store's purchase webhook.",
   admin: 'Everything, including the MCP server. For an agent you trust with the whole mailer.',
 }
 
@@ -221,6 +222,7 @@ const AgentsPage: FC<PageProps> = ({ env, keys, switches, flash, flashKind, mint
               send — transactional mail only
             </option>
             <option value="read">read — reads only</option>
+            <option value="purchases">purchases — your store's purchase events</option>
             <option value="admin">admin — everything, including MCP</option>
           </select>
           <ul class="faint" style="margin:10px 0 0;padding-left:18px">

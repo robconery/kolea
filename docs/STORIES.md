@@ -1344,6 +1344,41 @@ AC8 — presence of the header proves nothing
 
 ---
 
+## 🧾 Epic: purchase mail from the store
+
+### STORY-024 — Thank a buyer when the store says so
+
+As **the list owner**,
+I want my store's purchase events to send the right thank-you by themselves,
+so that **every buyer hears from me once, in the voice of what they bought, without
+me pressing a button or a buyer being added to my list unasked**.
+
+**Size:** L · **Status:** built · **SPEC:** 17.1–17.13
+
+**Acceptance criteria** (the spec file is the full list):
+`tests/specs/thanking-a-buyer-when-the-store-says-so.spec.ts`: one mail per
+checkout after the delay, chosen product → slug → kind → `*`; folding; the late
+window; stop lists; skip reasons; keys and bodies refused; refunds whole, partial
+and early; Kōlea's own Stripe sales never auto-send.
+
+---
+
+### STORY-025 — One click from a purchase mail onto the list
+
+As **a buyer**,
+I want one click in my receipt to put me on the list,
+so that **joining is as easy as buying, and nobody can join for me**.
+
+**Size:** M · **Status:** built · **SPEC:** 17.14–17.18
+
+**Acceptance criteria** (the spec files are the full list):
+`tests/specs/the-one-click-signup-link.spec.ts` (GET changes nothing; once only;
+a forwarded link signs up the buyer; consent and suppressions win; never re-runs a
+sequence) and `tests/ui/signup-link.spec.ts` (the page confirms itself only for a
+person, and the button works with no script).
+
+---
+
 ## 🖥 Epic: the operator's screens (UI)
 
 Driven by Playwright against a real browser and a real `wrangler dev`, because
