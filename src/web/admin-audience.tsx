@@ -769,10 +769,6 @@ audience.get('/subscribers/:id', async (c) => {
             unsubscribe them instead. This cannot be undone.
           </p>
           <form method="post" action={`/subscribers/${id}/erase`} onsubmit="return confirm('Erase this person and all their data? This cannot be undone.')">
-            <label>
-              Type their email address to confirm
-              <input name="confirm" autocomplete="off" placeholder={sub.email} />
-            </label>
             <button class="btn danger">Erase everything</button>
           </form>
         </div>
@@ -826,12 +822,6 @@ audience.post('/subscribers/:id/erase', async (c) => {
   const id = Number(c.req.param('id'))
   const sub = await db.select().from(subscribers).where(eq(subscribers.id, id)).get()
   if (!sub) return c.notFound()
-  // Typing the address is the safety catch: a stray click or a resubmitted
-  // form can never erase anybody.
-  const typed = String((await c.req.parseBody())['confirm'] ?? '').trim().toLowerCase()
-  if (typed !== sub.email.toLowerCase()) {
-    return c.redirect(`/subscribers/${id}?flash=${encodeURIComponent('Not erased: type their email address exactly to confirm.')}&kind=warn`)
-  }
   const { salesDeleted } = await eraseSubscriber(db, id)
   const note = salesDeleted ? ` ${salesDeleted} sale${salesDeleted === 1 ? '' : 's'} went with them.` : ''
   return c.redirect(`/subscribers?flash=${encodeURIComponent(`Erased ${sub.email} and all their data.${note}`)}`)
