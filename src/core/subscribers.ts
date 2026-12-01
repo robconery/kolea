@@ -1,6 +1,17 @@
 import { and, count, eq, gt, inArray } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
-import { formConfirmations, sales, subscriberTags, subscribers, tags } from '../db/schema.ts'
+import {
+  devOutbox,
+  formConfirmations,
+  purchaseEvents,
+  purchaseStats,
+  purchases,
+  sales,
+  subscriberTags,
+  subscribers,
+  suppressions,
+  tags,
+} from '../db/schema.ts'
 import { logActivity } from './activity.ts'
 import { isPrunedIn, loadConsentSnapshot } from './consent.ts'
 import {
@@ -558,7 +569,19 @@ export function splitCsvLine(line: string): string[] {
  * sales went with them, because revenue reports change.
  */
 export async function eraseSubscriber(db: Db, id: number): Promise<{ salesDeleted: number }> {
+  const sub = await db.select({ email: subscribers.email }).from(subscribers).where(eq(subscribers.id, id)).get()
   const owned = await db.select({ n: count() }).from(sales).where(eq(sales.subscriberId, id)).get()
+  if (sub) {
+    // Rows keyed by the address rather than the id don't cascade, so they go by
+    // hand. That includes the suppression: an erased person is not on any list,
+    // and if they come back it is as someone new who said yes again.
+    const email = sub.email.toLowerCase()
+    await db.delete(suppressions).where(eq(suppressions.email, email))
+    await db.delete(purchaseEvents).where(eq(purchaseEvents.email, email))
+    await db.delete(purchases).where(eq(purchases.email, email))
+    await db.delete(purchaseStats).where(eq(purchaseStats.email, email))
+    await db.delete(devOutbox).where(eq(devOutbox.toEmail, email))
+  }
   await db.delete(subscribers).where(eq(subscribers.id, id))
   return { salesDeleted: owned?.n ?? 0 }
 }

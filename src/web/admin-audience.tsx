@@ -6,7 +6,15 @@ import { preferencesFor } from '../core/consent.ts'
 import { fieldsOf, updateFieldValues } from '../core/fields.ts'
 import { purchasesForEmail, statsForEmail } from '../core/purchases.ts'
 import { salesForSubscriber } from '../core/sales.ts'
-import { IMPORT_ROW_LIMIT, addTags, findOrCreateTag, importCsv, removeTag, upsertSubscriber } from '../core/subscribers.ts'
+import {
+  IMPORT_ROW_LIMIT,
+  addTags,
+  eraseSubscriber,
+  findOrCreateTag,
+  importCsv,
+  removeTag,
+  upsertSubscriber,
+} from '../core/subscribers.ts'
 import { getDb } from '../db/index.ts'
 import { messages, subscriberTags, subscribers, tags } from '../db/schema.ts'
 import type { Env } from '../types.ts'
@@ -383,7 +391,7 @@ audience.get('/subscribers/:id', async (c) => {
         </div>
       </div>
 
-      <Flash msg={c.req.query('flash')} />
+      <Flash msg={c.req.query('flash')} kind={c.req.query('kind')} />
 
       <div class="card">
         <div class="card-h">
@@ -750,6 +758,25 @@ audience.get('/subscribers/:id', async (c) => {
           )}
         </div>
       </div>
+      <div class="card" style="border-color:var(--danger, #B4532A)">
+        <div class="card-h">
+          <h2>Erase this person</h2>
+        </div>
+        <div class="card-b">
+          <p class="faint">
+            Removes them and everything about them for good: tags, sequences, every email sent and every open and
+            click, their sales, purchase events and suppression. To stop mailing someone and keep the history,
+            unsubscribe them instead. This cannot be undone.
+          </p>
+          <form method="post" action={`/subscribers/${id}/erase`} onsubmit="return confirm('Erase this person and all their data? This cannot be undone.')">
+            <label>
+              Type their email address to confirm
+              <input name="confirm" autocomplete="off" placeholder={sub.email} />
+            </label>
+            <button class="btn danger">Erase everything</button>
+          </form>
+        </div>
+      </div>
     </Layout>,
   )
 })
@@ -792,4 +819,20 @@ audience.post('/subscribers/:id/tags/remove', async (c) => {
   const form = await c.req.formData()
   await removeTag(db, id, Number(form.get('tagId')))
   return c.redirect(`/subscribers/${id}?flash=Tag removed.`)
+})
+
+audience.post('/subscribers/:id/erase', async (c) => {
+  const db = getDb(c.env)
+  const id = Number(c.req.param('id'))
+  const sub = await db.select().from(subscribers).where(eq(subscribers.id, id)).get()
+  if (!sub) return c.notFound()
+  // Typing the address is the safety catch: a stray click or a resubmitted
+  // form can never erase anybody.
+  const typed = String((await c.req.parseBody())['confirm'] ?? '').trim().toLowerCase()
+  if (typed !== sub.email.toLowerCase()) {
+    return c.redirect(`/subscribers/${id}?flash=${encodeURIComponent('Not erased: type their email address exactly to confirm.')}&kind=warn`)
+  }
+  const { salesDeleted } = await eraseSubscriber(db, id)
+  const note = salesDeleted ? ` ${salesDeleted} sale${salesDeleted === 1 ? '' : 's'} went with them.` : ''
+  return c.redirect(`/subscribers?flash=${encodeURIComponent(`Erased ${sub.email} and all their data.${note}`)}`)
 })
