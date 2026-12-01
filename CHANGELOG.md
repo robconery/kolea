@@ -186,6 +186,12 @@ but there is a migration to apply and four things to do on your first visit.
 
 ### Changed
 
+- **Subscription renewals count as revenue, not as conversions.** A subscription
+  renewing on its own is still a sale and still in every revenue total, but it
+  no longer credits whatever email the subscriber last clicked, and it is not
+  listed as a sale waiting to convert. The first payment of a subscription after
+  a click still converts, as do one-time purchases, manual invoices and plan
+  changes. Renewals booked before the upgrade keep their conversions.
 - **Opens from machines are not counted as readers.** Apple Mail Privacy Protection
   and link scanners fetch the pixel without anybody reading. Those opens are now
   kept apart, shown beside the reader count, and no longer fire tag rules. Expect
@@ -203,6 +209,15 @@ but there is a migration to apply and four things to do on your first visit.
 
 ### Fixed
 
+- **Subscription payments are no longer booked twice.** Stripe's `invoice.paid`
+  webhook does not say which charge paid it, so the invoice was booked under its
+  own id and the charge again under the charge id: two sales and two conversions
+  for one payment. The invoice is now matched to its charge through Stripe, and a
+  charge to its invoice, so the webhooks and the nightly reconcile land on one
+  sale in any order. Pairs booked before the upgrade stay until you clean them
+  up; a charge that arrives later (a refund, say) folds its own pair. If Stripe
+  cannot be reached when an invoice arrives, the webhook fails and Stripe
+  delivers it again, instead of booking it under the invoice id.
 - **A large send no longer overloads the database through its own webhooks.**
   Every provider webhook looked its mail up by an unindexed column and read the
   whole `messages` table. It is indexed now, and mail sent through Resend carries
