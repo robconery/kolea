@@ -2,7 +2,9 @@ import { and, asc, count, eq, inArray, lte } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
 import type { DocNode } from '../db/schema.ts'
 import {
+  forms,
   messages,
+  purchaseProducts,
   purchaseTemplates,
   sequenceEnrollments,
   sequenceExits,
@@ -839,13 +841,56 @@ export async function removeExit(db: Db, sequenceId: number, tagId: number): Pro
     .where(and(eq(sequenceExits.sequenceId, sequenceId), eq(sequenceExits.tagId, tagId)))
 }
 
+/**
+ * What still starts or hands off to this sequence: forms, purchase mail
+ * templates and products, other sequences' next step or exits. Named for the
+ * operator, so the refusal says exactly what to change.
+ */
+export async function sequenceStarters(db: Db, id: number): Promise<string[]> {
+  const out: string[] = []
+  for (const f of await db.select({ name: forms.name }).from(forms).where(eq(forms.sequenceId, id)).all()) {
+    out.push(`form "${f.name}"`)
+  }
+  for (const t of await db
+    .select({ name: purchaseTemplates.name })
+    .from(purchaseTemplates)
+    .where(eq(purchaseTemplates.signupSequenceId, id))
+    .all()) {
+    out.push(`purchase mail "${t.name}"`)
+  }
+  for (const p of await db
+    .select({ slug: purchaseProducts.offerSlug })
+    .from(purchaseProducts)
+    .where(eq(purchaseProducts.signupSequenceId, id))
+    .all()) {
+    out.push(`product ${p.slug}`)
+  }
+  for (const q of await db.select({ name: sequences.name }).from(sequences).where(eq(sequences.nextSequenceId, id)).all()) {
+    out.push(`sequence "${q.name}" (next)`)
+  }
+  for (const x of await db
+    .select({ name: sequences.name })
+    .from(sequenceExits)
+    .innerJoin(sequences, eq(sequences.id, sequenceExits.sequenceId))
+    .where(eq(sequenceExits.thenSequenceId, id))
+    .all()) {
+    out.push(`sequence "${x.name}" (exit)`)
+  }
+  return [...new Set(out)]
+}
+
 export async function deleteSequence(
   db: Db,
   id: number,
 ): Promise<{ ok: boolean; reason?: string }> {
   const s = await getSequence(db, id)
   if (!s) return { ok: false, reason: 'no such sequence' }
-  if (s.isActive) return { ok: false, reason: 'sequence is live, deactivate it first' }
+  if (s.isActive) return { ok: false, reason: 'Switch it off first.' }
+  // Refused while anything still starts it: deleting would quietly turn a form
+  // or a purchase into "no sequence", which nobody would notice until a buyer
+  // or a signup got nothing.
+  const blockers = await sequenceStarters(db, id)
+  if (blockers.length) return { ok: false, reason: `Still used by ${blockers.join(', ')}. Point those elsewhere first.` }
 
   // ⚠️ `next_sequence_id` was added by ALTER TABLE, and SQLite cannot attach
   // ON DELETE SET NULL that way — the column is NO ACTION in the real database

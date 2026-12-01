@@ -52,6 +52,7 @@ import {
   tickSequences,
   updateSequence,
   updateStep,
+  deleteSequence,
 } from '../core/sequences.ts'
 import { findPlaceholders } from '../core/sequence-templates/index.ts'
 import { clock, parseClock, timeZones } from '../core/send-window.ts'
@@ -1738,6 +1739,7 @@ function SequenceTable({ rows }: { rows: SequenceRow[] }) {
           <th class="num">Active</th>
           <th class="num">Left it</th>
           <th>Live</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
@@ -1756,6 +1758,30 @@ function SequenceTable({ rows }: { rows: SequenceRow[] }) {
             <td class="num">{s.stats.active}</td>
             <td class="num">{s.stats.optedOut}</td>
             <td>{s.isActive ? <span class="pill ok">live</span> : <span class="pill">off</span>}</td>
+            <td style="white-space:nowrap;text-align:right">
+              <form method="post" action={`/sequences/${s.id}/toggle`} style="display:inline">
+                <input type="hidden" name="back" value="list" />
+                <button class="btn sm">{s.isActive ? 'Switch off' : 'Switch on'}</button>
+              </form>{' '}
+              {s.isActive ? (
+                <button class="btn sm danger" disabled title="Switch it off first">
+                  Delete
+                </button>
+              ) : (
+                <form
+                  method="post"
+                  action={`/sequences/${s.id}/delete`}
+                  style="display:inline"
+                  onsubmit={`return confirm(${JSON.stringify(
+                    s.stats.active
+                      ? `Delete "${s.name}"? ${s.stats.active} ${s.stats.active === 1 ? 'person is' : 'people are'} part-way through it and will get no more of its emails. This cannot be undone.`
+                      : `Delete "${s.name}"? This cannot be undone.`,
+                  )})`}
+                >
+                  <button class="btn sm danger">Delete</button>
+                </form>
+              )}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -1789,7 +1815,7 @@ mail.get('/sequences', async (c) => {
         </div>
       </div>
 
-      <Flash msg={c.req.query('flash')} />
+      <Flash msg={c.req.query('flash')} kind={c.req.query('kind')} />
 
       <div class="card">
         <div class="card-b flush">
@@ -2823,10 +2849,26 @@ mail.post('/sequences/:id/toggle', async (c) => {
   if (!s) return c.notFound()
 
   const result = await setSequenceActive(db, id, !s.isActive)
+  // From the list, back to the list: the operator was working down the rows.
+  const back = String((await c.req.parseBody())['back'] ?? '') === 'list' ? '/sequences' : `/sequences/${id}`
   if (!result.ok) {
-    return c.redirect(`/sequences/${id}?flash=${encodeURIComponent(result.reason!)}&kind=warn`)
+    return c.redirect(`${back}?flash=${encodeURIComponent(`${s.name}: ${result.reason!}`)}&kind=warn`)
   }
-  return c.redirect(`/sequences/${id}?flash=${s.isActive ? 'Paused.' : 'Live.'}`)
+  return c.redirect(`${back}?flash=${encodeURIComponent(`${s.name}: ${s.isActive ? 'switched off.' : 'live.'}`)}`)
+})
+
+mail.post('/sequences/:id/delete', async (c) => {
+  const db = getDb(c.env)
+  const id = Number(c.req.param('id'))
+  const s = await db.select().from(sequences).where(eq(sequences.id, id)).get()
+  if (!s) return c.notFound()
+  // The server decides, not the button: a live sequence or one something still
+  // starts is refused here whatever the page sent.
+  const result = await deleteSequence(db, id)
+  if (!result.ok) {
+    return c.redirect(`/sequences?flash=${encodeURIComponent(`Not deleted: ${result.reason}`)}&kind=warn`)
+  }
+  return c.redirect(`/sequences?flash=${encodeURIComponent(`Deleted "${s.name}".`)}`)
 })
 
 mail.post('/sequences/:id/enroll-all', async (c) => {
