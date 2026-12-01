@@ -795,9 +795,9 @@ Things that have already gone wrong, or nearly did.
   Top-level vars carry `DEV_AUTH_BYPASS=true`. `bun run deploy` hard-codes
   `--env production`. Don't work around it.
 - **A single Access Allow policy on the hostname breaks every tracking pixel you
-  have ever sent** — permanently, for mail already delivered. Thirteen paths
+  have ever sent** — permanently, for mail already delivered. Fourteen paths
   each need a Bypass app, and `scripts/onboard.ts access` creates them: `/t/*`,
-  `/f/*`, `/p/*`, `/d/*`, `/media/*`, `/api/*`, `/webhooks/*`, `/mcp/*`, and for
+  `/f/*`, `/p/*`, `/d/*`, `/j/*`, `/media/*`, `/api/*`, `/webhooks/*`, `/mcp/*`, and for
   MCP by URL `/mcp`, `/.well-known/*`, `/oauth/register`, `/oauth/token`,
   `/oauth/revoke`.
 - **A wildcard path in Access does not cover its parent.** `/mcp/*` never

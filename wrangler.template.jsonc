@@ -30,6 +30,10 @@
 //                                string. `bun run setup` makes a local one.
 //   AI_KEY_ENCRYPTION_SECRET     lets Settings → AI store your own model key,
 //                                encrypted. `bun run setup` makes a local one.
+//   SIGNUP_LINK_SECRET           signs the one-click signup links in purchase
+//                                mail (`/j/…`). Unset turns the links off. Any
+//                                long random string; rotating it retires every
+//                                link already sent. `bun run setup` makes one.
 //   MAILGUN_API_KEY              } only when EMAIL_PROVIDER is "mailgun"
 //   MAILGUN_WEBHOOK_SIGNING_KEY  }
 //   CLOUDFLARE_DNS_API_TOKEN     the "Add to Cloudflare" button on Sending

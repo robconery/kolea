@@ -49,8 +49,33 @@ but there is a migration to apply and four things to do on your first visit.
 - **Then apply migration 0032, the same way, before deploying.** It creates one
   table, `link_fixes`, and its index, both `IF NOT EXISTS`. It touches nothing
   that exists.
+- **Then apply migration 0033, the same way, before deploying.** It creates four
+  tables (`purchase_events`, `purchase_products`, `purchase_mail_settings`,
+  `signup_links`) and adds columns with defaults to `purchase_templates` (kind,
+  automatic sending, signup sequence, stop list, thank-you copy) and one nullable
+  column to `sale_items` (`offer_slug`). It rewrites no rows and creates no
+  template: your purchase mail copy stays yours to write.
 
 ### Added
+
+- **Purchase mail that sends itself when your store says so.** Point your store's
+  purchase webhook at `POST /api/purchases` with a key of the new `purchases`
+  scope. Each checkout books one sale per row, ends the "buy this" series you
+  listed for that product, and 20 minutes later (a setting) sends one purchase
+  mail, chosen by the product's kind: book or bundle, course or workshop,
+  Premium, cohort, recorded edition, with `*` catching the rest. A second
+  checkout by the same buyer inside the wait folds into the same mail, events
+  older than 24 hours (a setting) book the sale and send nothing, and refunds
+  undo what they can, row by row. Kōlea's own Stripe sales still never send
+  purchase mail by themselves. Set it up under **Purchase mail** and its new
+  **Products** screen; nothing needs a deploy.
+- **A one-click "yes, sign me up" link in purchase mail.** `{{signup_link}}`
+  opens a page that subscribes the buyer (never whoever the mail was forwarded
+  to) and starts the sequence you chose for that product, or none. Opening the
+  link changes nothing, so mail scanners cannot sign anybody up. Needs the new
+  `SIGNUP_LINK_SECRET` secret and a Cloudflare Access Bypass for `/j/*`
+  (`bun scripts/onboard.ts access` adds it). New merge fields: `{{signup_link}}`,
+  `{{access_url}}` and `{{other_items}}`.
 
 - **Delete a draft broadcast.** Each draft on **Broadcasts** has a Delete button,
   and a draft's own page has **Delete draft** in its side panel. Both ask first.

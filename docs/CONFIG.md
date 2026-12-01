@@ -30,6 +30,7 @@ Cloudflare with `bunx wrangler secret put NAME --env production`, and locally in
 | `MAILGUN_WEBHOOK_SIGNING_KEY` | secret | Verifies Mailgun's webhooks at `/webhooks/mailgun`. The "HTTP webhook signing key", not the API key | ⚠️ The endpoint answers 503 and bounces wait |
 | `CLOUDFLARE_DNS_API_TOKEN` | secret | The "Add to Cloudflare" button on **Sending domains**. Zone:Read and DNS:Edit only | Button hidden. Copy the records by hand |
 | `MEMBER_SESSION_SECRET` | secret | Signs the cookie a reader gets when they sign in on the public site. Any long random string. Changing it signs everyone out | Readers cannot sign in. Members-only and Premium posts show their teaser to everyone |
+| `SIGNUP_LINK_SECRET` | secret | Signs the one-click signup links in purchase mail (`/j/…`), so a link can only sign up the buyer it was sent to. Any long random string. Changing it retires every link already sent | `{{signup_link}}` is empty and `/j/…` says the link is not recognised. Purchase mail still goes |
 | `MCP_PATH_SECRET` | secret | The unguessable part of the MCP URL | MCP is off (404) |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | secret | Revenue attribution. Offer pages and Premium also need the key to be allowed to create Checkout Sessions | Money screens stay empty; `/webhooks/stripe` returns 503 |
 | `UNSPLASH_ACCESS_KEY` | secret | Stock photos when publishing | Picker hidden; uploads still work |

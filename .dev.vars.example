@@ -1,7 +1,8 @@
 # Kōlea — local secrets.
 #
-# `bun run setup` writes a `.dev.vars` for you, holding three random local
-# secrets: MCP_PATH_SECRET, MEMBER_SESSION_SECRET and AI_KEY_ENCRYPTION_SECRET.
+# `bun run setup` writes a `.dev.vars` for you, holding four random local
+# secrets: MCP_PATH_SECRET, MEMBER_SESSION_SECRET, AI_KEY_ENCRYPTION_SECRET and
+# SIGNUP_LINK_SECRET.
 # Copy any other line you need from here into it, then restart `bun run dev`
 # (wrangler reads the file once, at startup).
 #
@@ -58,6 +59,12 @@ PREVIEW_EMAIL=you@example.com
 # members-only and Premium posts show their teaser to everyone. Changing it
 # signs every member out. `bun run setup` writes one for you.
 # MEMBER_SESSION_SECRET=
+
+# Signs the one-click signup links in purchase mail (/j/<token>), so a link can
+# only sign up the buyer it was sent to. Unset turns the links off cleanly:
+# {{signup_link}} is empty and /j/… says the link is not recognised. Rotating
+# it retires every link already sent. `bun run setup` writes one for you.
+# SIGNUP_LINK_SECRET=
 
 # ── MCP ─────────────────────────────────────────────────────────────────────
 # The unguessable path segment the MCP server answers on: POST /mcp/<secret>.

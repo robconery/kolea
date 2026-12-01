@@ -132,6 +132,13 @@ without Claude Code as `bun scripts/onboard.ts <step>`.
 checklist to work through before you trust it with a real list. Allow about an hour,
 most of it waiting for DNS.
 
+**Configuration.** Every var and secret is in [`docs/CONFIG.md`](docs/CONFIG.md). The
+optional secrets switch features on: `MEMBER_SESSION_SECRET` (reader sign-in),
+`AI_KEY_ENCRYPTION_SECRET` (your own model key) and `SIGNUP_LINK_SECRET`, which signs
+the one-click "yes, sign me up" link in purchase mail. Without it purchase mail still
+goes, with no link. Each signup link lives at `/j/…`, which needs a Cloudflare Access
+Bypass like the other reader paths (`/onboard` creates it).
+
 ## 🧭 Where to go next
 
 | You want to | Read |

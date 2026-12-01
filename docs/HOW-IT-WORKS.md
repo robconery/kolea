@@ -38,7 +38,7 @@ and an unsubscribed customer still needs their download.
 | **Queue** | `kolea-dlq` | Where a message goes when its retries run out. Nothing sends from here; it records the failure as a row. |
 | **Cron** | every minute | Sequence steps that are due, scheduled broadcasts, and big sends resuming where they left off. After the mail: sending-domain checks, webhook deliveries, one page of a running import, and Ghostwriter takes. |
 | **Cron** | 09:17 UTC daily | Stripe reconciliation: books any sale the webhook missed. |
-| **Access** | 1 Allow + 13 Bypass apps | The login. Only you get into the admin; readers get into the paths they need. |
+| **Access** | 1 Allow + 14 Bypass apps | The login. Only you get into the admin; readers get into the paths they need. |
 | **Secrets** | `RESEND_API_KEY` and friends | Keys the Worker reads. Never in `wrangler.jsonc`, never in git. |
 
 Those are the names `/onboard` and the template give a new install. They're internal:

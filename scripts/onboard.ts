@@ -16,7 +16,7 @@
  *   bun scripts/onboard.ts zones             the domains on the account
  *   bun scripts/onboard.ts preflight         zone exists, hostnames are free
  *   bun scripts/onboard.ts provision         D1, R2 ×2, Queues ×2
- *   bun scripts/onboard.ts access            Access: 1 Allow app, 13 Bypass apps
+ *   bun scripts/onboard.ts access            Access: 1 Allow app, 14 Bypass apps
  *   bun scripts/onboard.ts render            wrangler.template.jsonc → wrangler.jsonc
  *   bun scripts/onboard.ts resend-domain     add the domain, write its DNS into Cloudflare
  *   bun scripts/onboard.ts resend-status     is the domain verified yet
@@ -61,6 +61,7 @@ const BYPASS: [path: string, why: string][] = [
   ['f/*', 'Forms: signup posts and confirmation links'],
   ['p/*', 'Preferences: the reader’s preference center'],
   ['d/*', 'Downloads: the grant token is the auth'],
+  ['j/*', 'Signup links: one-click join from a purchase mail; the signed token is the auth'],
   ['media/*', 'Media: images embedded in sent mail, and the icons on reader pages'],
   ['api/*', 'API: bearer-key authenticated inside'],
   ['webhooks/*', 'Webhooks: signature-verified inside'],
@@ -83,6 +84,7 @@ const WORKER_SECRETS = [
   'MAILGUN_WEBHOOK_SIGNING_KEY',
   'MCP_PATH_SECRET',
   'MEMBER_SESSION_SECRET',
+  'SIGNUP_LINK_SECRET',
   'AI_KEY_ENCRYPTION_SECRET',
   'CLOUDFLARE_DNS_API_TOKEN',
   'STRIPE_SECRET_KEY',
@@ -99,7 +101,7 @@ const WORKER_SECRETS = [
  * is signed out; every saved model key must be pasted again), so a later push
  * that cannot find them leaves whatever Cloudflare already holds alone.
  */
-const GENERATED_SECRETS = ['MEMBER_SESSION_SECRET', 'AI_KEY_ENCRYPTION_SECRET']
+const GENERATED_SECRETS = ['MEMBER_SESSION_SECRET', 'AI_KEY_ENCRYPTION_SECRET', 'SIGNUP_LINK_SECRET']
 
 /** First line of every file this script writes. `render` only overwrites a file that has it. */
 const MARKER = '// 🐦 Kōlea: rendered by `bun scripts/onboard.ts'
@@ -444,6 +446,8 @@ const commands: Record<string, (args: string[]) => Promise<void>> = {
           `MEMBER_SESSION_SECRET=${randomHex(32)}`,
           '# Encrypts a model key saved on Settings → AI.',
           `AI_KEY_ENCRYPTION_SECRET=${randomHex(32)}`,
+          '# Signs the one-click signup links in purchase mail (/j/…).',
+          `SIGNUP_LINK_SECRET=${randomHex(32)}`,
           '',
         ].join('\n'),
       )
