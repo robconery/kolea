@@ -30,6 +30,12 @@ import { defineConfig, devices } from '@playwright/test'
 const PORT = 8788
 const BASE_URL = `http://localhost:${PORT}`
 const STATE = '.wrangler/ui-test-state'
+/**
+ * The signup links need a secret to exist at all. Passed on the command line
+ * rather than read from `.dev.vars`, so the suite runs the same on a fresh
+ * clone and never depends on (or touches) the developer's own local secrets.
+ */
+const SIGNUP_SECRET = 'ui-test-signup-secret-not-for-production'
 
 export default defineConfig({
   testDir: './tests/ui',
@@ -55,7 +61,7 @@ export default defineConfig({
     // fresh clone has none) and leaves an existing one alone.
     // `bunx wrangler`, never a bare `wrangler`: a stale global install talks to
     // a different local-state format and the D1 binding fails at runtime.
-    command: `bun scripts/onboard.ts local-config && bun run build:client && bunx wrangler d1 migrations apply DB --local --persist-to ${STATE} && bunx wrangler dev --port ${PORT} --persist-to ${STATE}`,
+    command: `bun scripts/onboard.ts local-config && bun run build:client && bunx wrangler d1 migrations apply DB --local --persist-to ${STATE} && bunx wrangler dev --port ${PORT} --persist-to ${STATE} --var SIGNUP_LINK_SECRET:${SIGNUP_SECRET}`,
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,

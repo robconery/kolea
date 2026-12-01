@@ -2,6 +2,8 @@ import { count, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { leaveSequence } from '../core/consent.ts'
 import { createApiKey } from '../core/api-keys.ts'
+import { saveProduct } from '../core/purchase-config.ts'
+import { createTemplate } from '../core/purchase-mail.ts'
 import { createField, setFieldValues } from '../core/fields.ts'
 import { slugify } from '../core/ids.ts'
 import { enroll, tickSequences } from '../core/sequences.ts'
@@ -214,6 +216,62 @@ seed.post('/dev/seed', async (c) => {
     null,
     LAUNCH_STEPS,
   )
+
+  // Purchase mail: a `*` default that starts the onboarding series from its
+  // signup link, a course template that also ends the launch pitch, and a
+  // Premium one that is newsletter-only. Demo data only: no migration creates
+  // a template, because a production install's copy is the operator's to write.
+  await createTemplate(db, {
+    offerSlug: '*',
+    name: 'Thanks (default)',
+    subject: 'Thanks for {{offer_name}}',
+    bodyMd: `Hi {{first_name}},
+
+Thanks for picking up {{offer_name}} {{other_items}}. It's ready for you here: {{access_url}}
+
+{{downloads}}
+
+Want the newsletter too? One click and you're on it: {{signup_link}}
+
+Ada`,
+    signupMode: 'sequence',
+    signupSequenceId: onboardingId,
+    landingTitle: "You're in, {{first_name}}",
+    landingBodyMd: 'Thanks for joining. The first note of **{{sequence_name}}** is on its way.',
+  })
+  await createTemplate(db, {
+    offerSlug: '',
+    kind: 'course_or_workshop',
+    name: 'Course welcome',
+    subject: 'Welcome to {{offer_name}}',
+    bodyMd: `Hi {{first_name}},
+
+You're in. Start here: {{access_url}}
+
+If you'd like a few notes to get you moving, and the newsletter after: {{signup_link}}
+
+Ada`,
+    signupMode: 'sequence',
+    signupSequenceId: onboardingId,
+    stopSequenceIds: [launchId],
+  })
+  await createTemplate(db, {
+    offerSlug: '',
+    kind: 'premium',
+    name: 'Premium welcome',
+    subject: 'Welcome to Premium',
+    bodyMd: `Hi {{first_name}},
+
+Thanks for going Premium. Every issue is open to you now: {{access_url}}
+
+Want it in your inbox as well? {{signup_link}}
+
+Ada`,
+    signupMode: 'none',
+  })
+  await saveProduct(db, 'field-guide', { kind: 'book_or_bundle' })
+  await saveProduct(db, 'the-course', { kind: 'course_or_workshop' })
+  await saveProduct(db, 'premium-yearly', { kind: 'premium' })
 
   // People
   const ids: number[] = []
@@ -444,7 +502,7 @@ seed.post('/dev/reset', async (c) => {
   if (c.env.DEV_AUTH_BYPASS !== 'true') return c.text('Reset is local-only.', 403)
   const db = getDb(c.env)
   // Order matters only where FKs are enforced; deleting parents last is safe either way.
-  for (const table of ['events', 'dev_outbox', 'messages', 'sequence_optouts', 'sequence_enrollments', 'sequence_steps', 'sequences', 'tag_rules', 'broadcasts', 'segments', 'subscriber_tags', 'subscribers', 'tags', 'suppressions', 'api_keys', 'custom_fields', 'import_runs']) {
+  for (const table of ['signup_links', 'purchase_events', 'purchase_products', 'purchase_templates', 'purchase_mail_settings', 'events', 'dev_outbox', 'messages', 'sequence_optouts', 'sequence_enrollments', 'sequence_steps', 'sequences', 'tag_rules', 'broadcasts', 'segments', 'subscriber_tags', 'subscribers', 'tags', 'suppressions', 'api_keys', 'custom_fields', 'import_runs']) {
     await c.env.DB.prepare(`delete from ${table}`).run()
   }
   // Reset autoincrement so a reseed produces the same ids every time — otherwise
