@@ -391,7 +391,13 @@ async function onPurchase(
     )
   }
 
-  const mailDueAt = new Date(now.getTime() + settings.delayMinutes * 60_000)
+  // Counted from the purchase, not from arrival: a store that holds an order
+  // back a while before reporting it has already spent part of the delay, and
+  // the note should still land a few minutes after the receipt, not that much
+  // later again. Never in the past, so a late arrival still gets the fold window.
+  const mailDueAt = new Date(
+    Math.max(now.getTime(), ev.createdAt.getTime() + settings.delayMinutes * 60_000),
+  )
   // ⭐ The fold. Any note still waiting for this buyer waits for this one too,
   // so the sweep finds them due together and sends one mail for all of it.
   await db

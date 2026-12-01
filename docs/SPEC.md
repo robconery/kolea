@@ -970,7 +970,7 @@ product, when the source is `manual` and the template does not send for manual o
 or when `created_at` is older than the late window (default 24 hours: the sales are
 booked and the event answers `recorded_late`).
 
-17.9 The purchase mail waits the configured delay (default 20 minutes) and is sent by the
+17.9 The purchase mail waits the configured delay (default 10 minutes), counted from the purchase time and never earlier than its arrival, and is sent by the
 minutely tick; a delay of 0 sends at once. A second purchase by the same buyer while a
 mail waits is folded in: one mail for both, its winner chosen across all their rows, and
 every other row named in `{{other_items}}`. A purchase by a buyer who was sent a purchase

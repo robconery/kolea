@@ -5673,7 +5673,7 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": 20
+          "default": 10
         },
         "max_age_hours": {
           "name": "max_age_hours",

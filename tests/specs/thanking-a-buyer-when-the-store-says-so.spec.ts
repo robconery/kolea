@@ -289,6 +289,30 @@ describe('Feature: thanking a buyer when the store says so', () => {
     })
   })
 
+  describe('Scenario: a store reports the order late, so the delay is mostly spent', () => {
+    const w = storeWorld()
+    let at6: number
+
+    beforeAll(async () => {
+      await fallbackTemplate(w)
+      await setDelay(w, 10)
+      // Reported 8 minutes after the purchase: the note is due 2 minutes after
+      // arrival, not 10 more.
+      await postEvent(w, await storeKey(w), purchase({ created_at: new Date(Date.now() - 8 * 60_000).toISOString() }))
+      await w.tick(new Date(Date.now() + 1 * 60_000))
+      at6 = (await mailsTo(w)).length
+      await w.tick(new Date(Date.now() + 3 * 60_000))
+    })
+
+    it('does not send before the delay counted from the purchase', () => {
+      expect(at6).toBe(0)
+    })
+
+    it('sends once the delay from the purchase is up', async () => {
+      expect((await mailsTo(w)).length).toBe(1)
+    })
+  })
+
   describe('Scenario: buying ends the pitch for what they bought', () => {
     const w = storeWorld()
     let pitch: { id: number }

@@ -1338,7 +1338,7 @@ export const purchaseMailSettings = sqliteTable('purchase_mail_settings', {
    * can report a row up to ~15 minutes after its checkout, and the wait is
    * also what folds that row into the same mail. 0 sends at once.
    */
-  delayMinutes: integer('delay_minutes').notNull().default(20),
+  delayMinutes: integer('delay_minutes').notNull().default(10),
   /**
    * An event whose `created_at` is older than this still books the sale, but
    * sends no mail: a thank-you for something bought last week, because a store

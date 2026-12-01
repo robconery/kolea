@@ -249,7 +249,7 @@ export async function knownOfferSlugs(db: Db, limit = 300): Promise<string[]> {
 
 // ───────────────────────────────────────────────── settings
 
-export const DEFAULT_DELAY_MINUTES = 20
+export const DEFAULT_DELAY_MINUTES = 10
 /** A day. Past that the mail is not "after the receipt", it is late. */
 export const MAX_DELAY_MINUTES = 1440
 export const DEFAULT_MAX_AGE_HOURS = 24

@@ -27,7 +27,7 @@ CREATE INDEX `purchase_events_offer_idx` ON `purchase_events` (`offer_slug`);-->
 CREATE INDEX `purchase_events_email_idx` ON `purchase_events` (`email`,`status`);--> statement-breakpoint
 CREATE TABLE `purchase_mail_settings` (
 	`id` integer PRIMARY KEY NOT NULL,
-	`delay_minutes` integer DEFAULT 20 NOT NULL,
+	`delay_minutes` integer DEFAULT 10 NOT NULL,
 	`max_age_hours` integer DEFAULT 24 NOT NULL,
 	`updated_at` integer NOT NULL
 );
