@@ -61,7 +61,7 @@ but there is a migration to apply and four things to do on your first visit.
 - **Purchase mail that sends itself when your store says so.** Point your store's
   purchase webhook at `POST /api/purchases` with a key of the new `purchases`
   scope. Each checkout books one sale per row, ends the "buy this" series you
-  listed for that product, and 20 minutes later (a setting) sends one purchase
+  listed for that product, and 10 minutes after the purchase (a setting) sends one purchase
   mail, chosen by the product's kind: book or bundle, course or workshop,
   Premium, cohort, recorded edition, with `*` catching the rest. A second
   checkout by the same buyer inside the wait folds into the same mail, events
