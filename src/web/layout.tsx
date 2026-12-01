@@ -273,6 +273,10 @@ code,kbd,pre,samp{font-family:var(--mono)}
 /* A button that posts sits in a form; the form must not be a box of its own,
    or its margin lifts the button out of line with the links beside it. */
 .head .actions form,.card-h .actions form{display:contents}
+/* A search box in a page header sits on the same line as the buttons beside it. */
+.head .actions form{margin:0}
+.head .actions input,.head .actions select{margin:0;width:auto;flex:1 1 160px}
+.btn svg.bi{width:16px;height:16px;flex:0 0 auto;margin-left:-2px}
 .eyebrow{display:inline-flex;align-items:center;gap:8px;margin-bottom:10px;
   font:600 0.8125rem/1 var(--display);color:var(--muted)}
 .eyebrow::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--spark)}
@@ -355,8 +359,8 @@ pre.code,.card pre{background:var(--sunken);padding:16px 18px;border-radius:12px
 .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* A disabled button that looks live is a button you click twice and blame. */
 .btn:disabled{opacity:.45;cursor:default;pointer-events:none;transform:none}
-.btn.primary{background:var(--spark);color:var(--ink);font-weight:600;box-shadow:var(--shadow-press)}
-.btn.primary:hover{background:var(--spark-hover);color:var(--ink)}
+.btn.primary{background:var(--ink);color:#FAF8F2;font-weight:600;box-shadow:var(--shadow-press)}
+.btn.primary:hover{background:#3A382F;color:#FAF8F2}
 .btn.accent{background:var(--accent);color:var(--surface);font-weight:600;box-shadow:none}
 .btn.accent:hover{background:var(--accent-hover);color:var(--surface)}
 .btn.danger{color:var(--critical);box-shadow:inset 0 0 0 1px rgba(179,38,30,.32)}
@@ -365,7 +369,7 @@ pre.code,.card pre{background:var(--sunken);padding:16px 18px;border-radius:12px
 .btn .chip{display:grid;place-items:center;width:24px;height:24px;margin:0 -10px 0 0;
   border-radius:99px;background:transparent;transition:transform .18s var(--settle)}
 .btn.sm .chip{width:20px;height:20px;margin-right:-6px}
-.btn.primary .chip{background:var(--ink);color:var(--spark)}
+.btn.primary .chip{background:#FAF8F2;color:var(--ink)}
 .btn:hover .chip{transform:translateX(2px)}
 
 /* Status: a tone wash, a tone dot, and ink text. */

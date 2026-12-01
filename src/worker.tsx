@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, lte, or, sql } from 'drizzle-orm'
+import { addButtonIcons } from './web/button-icons.ts'
 import { Hono } from 'hono'
 import { downloadRoutes } from './api/downloads.ts'
 import { formsApi } from './api/forms.tsx'
@@ -199,6 +200,14 @@ app.all('/mcp', (c) =>
 // Who: the Access JWT, verified, and the person's row on the team
 // (`core/team.ts`). Somebody Access let in who is not on the team stops here.
 app.use('*', requireOperator)
+// Icons on the admin's buttons (see web/button-icons.ts). Admin pages only:
+// everything above this line, and the public site, is untouched.
+app.use('*', async (c, next) => {
+  await next()
+  if (!(c.res.headers.get('content-type') ?? '').includes('text/html')) return
+  const html = addButtonIcons(await c.res.text())
+  c.res = new Response(html, { status: c.res.status, headers: c.res.headers })
+})
 // Cross-site form posts are refused before anything else sees them.
 app.use('*', sameOriginWrites)
 // Every console write, refusals included, attributed to the Access identity
