@@ -10,9 +10,12 @@ import { randomToken, sha256 } from './ids.ts'
  *   because the commonest key is one pasted into a checkout's webhook.
  * - `read`: the REST API's GETs (`/api/v1`), nothing else. It
  *   can neither send, nor write, nor reach MCP, which is admin-only.
+ * - `purchases`: `POST /api/purchases`, nothing else. The key a store's
+ *   purchase webhook holds: it can book sales and trigger the purchase note,
+ *   and it cannot send arbitrary mail the way a `send` key can.
  * - `admin`: everything, MCP included.
  */
-export const KEY_SCOPES = ['send', 'read', 'admin'] as const
+export const KEY_SCOPES = ['send', 'read', 'purchases', 'admin'] as const
 export type KeyScope = (typeof KEY_SCOPES)[number]
 
 export function isKeyScope(value: unknown): value is KeyScope {

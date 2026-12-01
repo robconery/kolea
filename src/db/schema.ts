@@ -1154,6 +1154,24 @@ export const purchaseStats = sqliteTable(
 // ─────────────────────────────────────────────────────────── sending
 
 /**
+ * The kinds of thing an operator sells, for choosing a purchase mail by kind.
+ * A text enum without a CHECK, like every enum here: adding a kind is an edit
+ * to this list, not a migration.
+ */
+export const PURCHASE_KINDS = [
+  'book_or_bundle',
+  'course_or_workshop',
+  'premium',
+  'cohort',
+  'recorded_edition',
+] as const
+export type PurchaseKind = (typeof PURCHASE_KINDS)[number]
+
+/** How a template or a product picks the signup link's sequence. See `purchase_templates.signup_mode`. */
+export const SIGNUP_MODES = ['inherit', 'none', 'sequence'] as const
+export type SignupMode = (typeof SIGNUP_MODES)[number]
+
+/**
  * ⭐ What somebody is told after they buy — one template per offer.
  *
  * Keyed by `offer_slug`, which is the **sku on the Stripe product**
@@ -1197,10 +1215,283 @@ export const purchaseTemplates = sqliteTable(
      * generic mail rather than sending nothing.
      */
     isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+    /**
+     * The kind of product this template speaks for, when it is a *kind*
+     * template rather than one keyed to a single sku. Null on sku templates and
+     * on `'*'`.
+     *
+     * A kind template still needs a unique `offer_slug` (the column is NOT NULL
+     * and unique, and making it nullable would mean rebuilding the table). It
+     * carries `kind:<kind>`, which no sku can collide with because
+     * `normalizeSlug` never keeps a colon. The partial unique index below is
+     * what says "one template per kind".
+     */
+    kind: text('kind', { enum: PURCHASE_KINDS }),
+    /**
+     * Send this mail by itself when a purchase event arrives on
+     * `POST /api/purchases`. Defaults to on: a template the operator wrote is a
+     * template they want used. Existing rows land on as well, which changes
+     * nothing until the store starts posting events, and the Stripe paths
+     * never auto-send (`core/purchase-events.ts`).
+     */
+    autoSend: integer('auto_send', { mode: 'boolean' }).notNull().default(true),
+    /**
+     * Whether an event with `source: "manual"` (an order the operator keyed
+     * in by hand on the store) auto-sends too. Off is for the operator who
+     * comps people quietly and does not want a "thanks for buying" to go out.
+     */
+    sendOnManual: integer('send_on_manual', { mode: 'boolean' }).notNull().default(true),
+    /**
+     * Which sequence the one-click signup link starts.
+     *
+     * `inherit` takes the `'*'` template's choice (on `'*'` itself it means
+     * none), `none` is an explicit "newsletter only" (Premium buyers are the
+     * usual case), and `sequence` means `signup_sequence_id`. Three states
+     * rather than a nullable id because "not chosen" and "chose nothing" are
+     * different answers and a null cannot say which.
+     */
+    signupMode: text('signup_mode', { enum: SIGNUP_MODES }).notNull().default('inherit'),
+    /**
+     * nullable-fk: a deleted sequence reads as none. ⚠️ Added by ALTER TABLE,
+     * so the live column is NO ACTION whatever this says (the
+     * `sequences.next_sequence_id` trap): `deleteSequence` clears it first.
+     */
+    signupSequenceId: integer('signup_sequence_id').references(() => sequences.id, {
+      onDelete: 'set null',
+    }),
+    /**
+     * Sequences whose active enrollment ends when this product is bought: the
+     * pitch for the thing they now own. Ids in a JSON array, not a join table:
+     * it is always read and written whole with the template, and a deleted
+     * sequence's id simply matches no enrollment.
+     */
+    stopSequenceIds: text('stop_sequence_ids', { mode: 'json' })
+      .notNull()
+      .$type<number[]>()
+      .default([]),
+    /** The thank-you page after the signup link is used. Null falls back to `'*'`'s, then to built-in copy. */
+    landingTitle: text('landing_title'),
+    /** Markdown. `{{first_name}}` and `{{sequence_name}}` are filled in. */
+    landingBodyMd: text('landing_body_md'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at'),
   },
-  (t) => [uniqueIndex('purchase_templates_offer_slug_key').on(t.offerSlug)],
+  (t) => [
+    uniqueIndex('purchase_templates_offer_slug_key').on(t.offerSlug),
+    uniqueIndex('purchase_templates_kind_key').on(t.kind).where(sql`kind is not null`),
+  ],
+)
+
+/**
+ * ⭐ What the operator sells, one row per offer slug, and what kind of thing
+ * each one is.
+ *
+ * The bridge between "a purchase event named `field-guide`" and "which mail,
+ * which sequence". Templates are written per *kind* (a book, a course, a
+ * cohort seat…) so a new product needs one dropdown here rather than a new
+ * email. Every override column is nullable, and null means "whatever the
+ * template says". Resolution (`core/purchase-config.ts`):
+ *
+ *   template: this row's `template_id` → a template keyed to the sku itself
+ *             → the template for this row's `kind` → `'*'`
+ *   signup:   this row (unless `inherit`) → the chosen template → `'*'`
+ *
+ * Keyed by the slug text, not an id elsewhere: the store owns its catalog and
+ * the slug is the only name both sides already agree on (the same call
+ * `purchase_templates.offer_slug` makes).
+ */
+export const purchaseProducts = sqliteTable(
+  'purchase_products',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    offerSlug: text('offer_slug').notNull(),
+    kind: text('kind', { enum: PURCHASE_KINDS }),
+    /** nullable-fk: a hand-picked template for this one product. */
+    templateId: integer('template_id').references(() => purchaseTemplates.id, {
+      onDelete: 'set null',
+    }),
+    signupMode: text('signup_mode', { enum: SIGNUP_MODES }).notNull().default('inherit'),
+    /** nullable-fk: only read when `signup_mode = 'sequence'`. */
+    signupSequenceId: integer('signup_sequence_id').references(() => sequences.id, {
+      onDelete: 'set null',
+    }),
+    /** Null inherits the template's list; `[]` is an explicit "stop nothing". */
+    stopSequenceIds: text('stop_sequence_ids', { mode: 'json' }).$type<number[] | null>(),
+    /** The per-product off switch. Both this and the template's must be on. */
+    autoSend: integer('auto_send', { mode: 'boolean' }).notNull().default(true),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at'),
+  },
+  (t) => [uniqueIndex('purchase_products_offer_slug_key').on(t.offerSlug)],
+)
+
+/**
+ * The purchase mail's install-wide settings. Exactly one row (`id = 1`),
+ * created on first save; no row means the defaults.
+ */
+export const purchaseMailSettings = sqliteTable('purchase_mail_settings', {
+  id: integer('id').primaryKey(),
+  /**
+   * How long after a purchase event the mail goes out. The store sends its
+   * own receipt the moment the order lands, and a thank-you that arrives
+   * first reads like the receipt went missing. 20 by default because a store
+   * can report a row up to ~15 minutes after its checkout, and the wait is
+   * also what folds that row into the same mail. 0 sends at once.
+   */
+  delayMinutes: integer('delay_minutes').notNull().default(20),
+  /**
+   * An event whose `created_at` is older than this still books the sale, but
+   * sends no mail: a thank-you for something bought last week, because a store
+   * replayed its backlog, is noise at best.
+   */
+  maxAgeHours: integer('max_age_hours').notNull().default(24),
+  updatedAt: ts('updated_at').notNull(),
+})
+
+/** One line of a purchase event's basket: one row of the store's checkout. */
+export interface PurchaseEventItem {
+  /** The store's order number for this row. Becomes the sale's `external_id`. */
+  order: string
+  offer: string
+  title: string | null
+  amountCents: number | null
+}
+
+/**
+ * ⭐ Every purchase or refund event the store posted to `POST /api/purchases`.
+ *
+ * Three jobs in one row. It is the idempotency key (one row per order and
+ * event, so a retried webhook is a `duplicate` with no side effects); it is
+ * the purchase mail's schedule (`mail_due_at`, swept by the minutely tick,
+ * because the mail waits a few minutes behind the store's own receipt); and it
+ * is the record of what was decided and why (`status`, `reason`), which is the
+ * first thing anybody asks when a buyer says "I never got the email".
+ *
+ * The body is not stored whole: the fields that drive anything are columns,
+ * and the rest of what a store sends is noise this table should not keep.
+ */
+export const purchaseEvents = sqliteTable(
+  'purchase_events',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** The store's checkout key: every row of one checkout shares it. */
+    orderId: text('order_id').notNull(),
+    /**
+     * ⭐ The idempotency key. `purchase:<checkout>` for a purchase, so one
+     * checkout is one event however often the store retries it.
+     * `refund:<checkout>:<row orders>` for a refund, because one checkout can
+     * be refunded a row at a time and each partial refund is its own event.
+     */
+    dedupeKey: text('dedupe_key').notNull(),
+    event: text('event', { enum: ['purchase', 'refund'] }).notNull(),
+    source: text('source', { enum: ['stripe', 'thrivecart', 'manual'] }).notNull(),
+    email: text('email').notNull(),
+    offerSlug: text('offer_slug').notNull(),
+    /** The basket: every offer with its title and price, as the store sent it. */
+    items: text('items', { mode: 'json' }).notNull().$type<PurchaseEventItem[]>().default([]),
+    /** Where the buyer opens what they bought. Merged as `{{access_url}}`. */
+    accessUrl: text('access_url'),
+    // nullable-fk: the sale for the top item, once it exists. Set null so
+    // deleting a sale (an erasure) leaves the record that the store told us.
+    saleId: integer('sale_id').references(() => sales.id, { onDelete: 'set null' }),
+    /**
+     * Every sale this event booked (purchase) or touched (refund), one per
+     * basket row. Ids in JSON rather than a join table: always read whole, by
+     * the one function that builds the note.
+     */
+    saleIds: text('sale_ids', { mode: 'json' }).notNull().$type<number[]>().default([]),
+    /**
+     * - `received`: being processed right now (or the process died mid-way)
+     * - `scheduled`: the mail waits for `mail_due_at`
+     * - `sending`: claimed by a tick, so two ticks never both send it
+     * - `queued`: the mail is a `messages` row (`message_id`)
+     * - `skipped`: no mail, and `reason` says why
+     * - `cancelled`: a refund arrived before the mail went
+     * - `refunded`: this row *is* the refund event, applied
+     * - `failed`: the send refused, `reason` says why
+     * - `folded`: covered by another event's mail (one note per checkout,
+     *   `message_id` says which), because it arrived while that one waited
+     * - `late`: older than `max_age_hours`; the sale is booked, no mail
+     */
+    status: text('status', {
+      enum: [
+        'received',
+        'scheduled',
+        'sending',
+        'queued',
+        'skipped',
+        'cancelled',
+        'refunded',
+        'failed',
+        'folded',
+        'late',
+      ],
+    })
+      .notNull()
+      .default('received'),
+    reason: text('reason'),
+    mailDueAt: ts('mail_due_at'),
+    // nullable-fk: the purchase mail, once queued.
+    messageId: integer('message_id').references(() => messages.id, { onDelete: 'set null' }),
+    occurredAt: ts('occurred_at').notNull(),
+    receivedAt: ts('received_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('purchase_events_dedupe_key').on(t.dedupeKey),
+    index('purchase_events_order_idx').on(t.orderId, t.event),
+    // The minutely sweep: "scheduled and due". Status first, it is the filter
+    // that throws away almost every row.
+    index('purchase_events_due_idx').on(t.status, t.mailDueAt),
+    index('purchase_events_offer_idx').on(t.offerSlug),
+    // "Is a note for this buyer still waiting?" — asked on every purchase, so
+    // a second order inside the delay folds into the first one's mail.
+    index('purchase_events_email_idx').on(t.email, t.status),
+  ],
+)
+
+/**
+ * ⭐ A one-click "sign me up" link, issued with a purchase mail.
+ *
+ * One per sale. The token is an HMAC over this row's id, the buyer and the
+ * sale (`core/signup-links.ts`), so it can only ever sign up the buyer it was
+ * issued for, wherever it is forwarded. Only its SHA-256 is stored, for the
+ * lookup, the same as API keys and member sign-in links.
+ *
+ * `used_at` makes the click idempotent: the second click shows the thank-you
+ * again and changes nothing. `revoked_at` is the refund: a revoked link
+ * explains itself politely and does nothing. `enrollment_id` remembers the
+ * enrollment *this link* started, so a refund can end exactly that one and
+ * never a series the person joined some other way.
+ */
+export const signupLinks = sqliteTable(
+  'signup_links',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    saleId: integer('sale_id')
+      .notNull()
+      .references(() => sales.id, { onDelete: 'cascade' }),
+    subscriberId: integer('subscriber_id')
+      .notNull()
+      .references(() => subscribers.id, { onDelete: 'cascade' }),
+    /** nullable-fk: the sequence resolved when the link was issued; null means newsletter only. */
+    sequenceId: integer('sequence_id').references(() => sequences.id, { onDelete: 'set null' }),
+    /** nullable-fk: the template whose landing copy the thank-you page shows. */
+    templateId: integer('template_id').references(() => purchaseTemplates.id, {
+      onDelete: 'set null',
+    }),
+    tokenHash: text('token_hash').notNull(),
+    /** nullable-fk: the enrollment this link started, if it started one. */
+    enrollmentId: integer('enrollment_id').references(() => sequenceEnrollments.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: ts('created_at').notNull(),
+    usedAt: ts('used_at'),
+    revokedAt: ts('revoked_at'),
+  },
+  (t) => [
+    uniqueIndex('signup_links_sale_key').on(t.saleId),
+    uniqueIndex('signup_links_token_hash_key').on(t.tokenHash),
+  ],
 )
 
 /**
@@ -1672,10 +1963,11 @@ export const apiKeys = sqliteTable(
      * `read` is for the REST API (`/api/v1`): its GETs, and nothing else — it
      * can neither write, send, nor reach MCP. MCP stays `admin`-only rather than
      * filtering its tools by scope, because one gate at the door is a gate that cannot be
-     * forgotten on the 104th tool. Widening the enum is not a migration: SQLite
+     * forgotten on the 104th tool. `purchases` reaches `POST /api/purchases`
+     * only: a store's purchase webhook. Widening the enum is not a migration: SQLite
      * stores it as text and the app is the only writer.
      */
-    scope: text('scope', { enum: ['send', 'read', 'admin'] })
+    scope: text('scope', { enum: ['send', 'read', 'purchases', 'admin'] })
       .notNull()
       .default('send'),
     createdAt: ts('created_at').notNull(),
@@ -2343,6 +2635,12 @@ export const saleItems = sqliteTable(
     stripeProductId: text('stripe_product_id'),
     /** Stripe `price_…`, when the line item resolved to one. */
     stripePriceId: text('stripe_price_id'),
+    /**
+     * The store's offer slug, when the line came from a purchase event rather
+     * than a Stripe basket. It plays the part `stripe_products.metadata.sku`
+     * plays for a Stripe line: the key purchase mail is chosen by.
+     */
+    offerSlug: text('offer_slug'),
     /** Whatever Stripe called it at the time. Frozen — renaming the product in
         Stripe must not rewrite what last year's receipt said. */
     description: text('description').notNull(),
