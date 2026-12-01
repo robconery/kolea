@@ -138,7 +138,7 @@ export const StopList: FC<{ name?: string; checked: number[]; sequences: Sequenc
             name={name}
             value={String(q.id)}
             checked={checked.includes(q.id)}
-            style="width:auto;margin-top:3px"
+            style="margin-top:3px"
           />
           <span>{q.name}</span>
         </label>
@@ -148,7 +148,7 @@ export const StopList: FC<{ name?: string; checked: number[]; sequences: Sequenc
 
 const Check: FC<{ name: string; checked: boolean; label: string }> = ({ name, checked, label }) => (
   <label style="text-transform:none;letter-spacing:0;font-size:13px;color:var(--muted);display:flex;gap:9px;align-items:flex-start;margin:0 0 6px">
-    <input type="checkbox" name={name} value="1" checked={checked} style="width:auto;margin-top:3px" />
+    <input type="checkbox" name={name} value="1" checked={checked} style="margin-top:3px" />
     <span>{label}</span>
   </label>
 )
