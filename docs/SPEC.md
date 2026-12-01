@@ -812,6 +812,19 @@ booked. Lines past the per-upload cap are reported as refused, not dropped.
 
 12.10 Uploading the same file twice books nothing the second time.
 
+12.11 One Stripe payment is one sale, keyed on its charge, whichever of `invoice.paid`,
+`charge.succeeded` and the nightly reconcile arrives first. A sale booked under an
+invoice id is moved onto the charge when the charge is seen, or merged into the
+charge's sale if both exist, keeping the charge's.
+
+12.12 A subscription renewing on its own (`billing_reason` `subscription_cycle`) is
+booked as a sale and counts in revenue, but records no conversion and credits no
+campaign. The first payment of a subscription, a manual invoice, a plan change and a
+one-time purchase convert as any sale does.
+
+12.13 When an invoice cannot be matched to its charge because Stripe could not be
+reached, nothing is booked and the webhook fails so Stripe delivers it again.
+
 ## 13. Testimonials, topics and media
 
 13.1 `{{testimonial_link}}` in a marketing mail becomes the reader's own link to a

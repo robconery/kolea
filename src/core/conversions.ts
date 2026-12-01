@@ -16,6 +16,7 @@ import {
   stripeProducts,
   subscribers,
 } from '../db/schema.ts'
+import { isRenewalSale } from './stripe-invoices.ts'
 
 /**
  * ⭐ Conversions — the bottom of the funnel.
@@ -34,6 +35,11 @@ import {
  *  3. **Refunds are ignored.** A sale is a sale. An operator refunds for reasons
  *     that say nothing about whether the mail worked. The refund still lives on
  *     `sales.status`, where accounting can find it.
+ *  4. **A renewal is revenue, not a conversion.** A subscription renewing on its
+ *     own (`billing_reason: subscription_cycle`) is booked as a sale, so revenue
+ *     counts it, but no mail made it happen: crediting it to whatever the
+ *     subscriber last clicked would hand a broadcast money it never earned, every
+ *     month. The first payment after a click still converts.
  */
 
 export type SourceKind = 'broadcast' | 'sequence' | 'form' | 'direct'
@@ -362,7 +368,7 @@ export async function lastClick(db: Db, subscriberId: number, at: Date): Promise
 
 // ───────────────────────────────────────────────────── ingest
 
-export type ConversionStatus = 'recorded' | 'duplicate' | 'no_sale' | 'no_kind'
+export type ConversionStatus = 'recorded' | 'duplicate' | 'no_sale' | 'no_kind' | 'renewal'
 
 export interface ConversionResult {
   status: ConversionStatus
@@ -380,7 +386,7 @@ export interface ConversionResult {
  * no-op rather than a doubled figure. Must be called AFTER `attachSaleItems` —
  * both the kind and the offer are read off the line items.
  *
- * A refunded sale still converts. See the header note.
+ * A refunded sale still converts; a renewal never does. See the header note.
  */
 export async function recordConversion(
   db: Db,
@@ -389,6 +395,10 @@ export async function recordConversion(
 ): Promise<ConversionResult> {
   const sale = await db.select().from(sales).where(eq(sales.id, saleId)).get()
   if (!sale) return { status: 'no_sale' }
+
+  // Checked here, not in each Stripe handler, so the webhook, the API and any
+  // backfill all obey it: one rule, one place (CLAUDE.md, layering).
+  if (isRenewalSale(sale.meta)) return { status: 'renewal' }
 
   const existing = await db
     .select({ id: conversions.id, kindSlug: conversions.kindSlug })
@@ -691,7 +701,10 @@ export async function broadcastFunnel(db: Db, broadcastId: number): Promise<Funn
   }
 }
 
-/** Sales with no conversion row yet — what the backfill would pick up. */
+/**
+ * Sales with no conversion row yet — what the backfill would pick up. Renewals
+ * are left out: they never convert, so listing them would be a to-do nobody can do.
+ */
 export async function unconvertedSales(db: Db, limit = 200) {
   return await db
     .select({
@@ -703,7 +716,9 @@ export async function unconvertedSales(db: Db, limit = 200) {
     })
     .from(sales)
     .leftJoin(conversions, eq(conversions.saleId, sales.id))
-    .where(sql`${conversions.id} is null`)
+    .where(
+      sql`${conversions.id} is null and coalesce(json_extract(${sales.meta}, '$.billingReason'), '') <> 'subscription_cycle'`,
+    )
     .orderBy(desc(sales.occurredAt))
     .limit(limit)
     .all()

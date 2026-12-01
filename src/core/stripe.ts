@@ -1,6 +1,6 @@
 import { desc, eq, inArray } from 'drizzle-orm'
 import type { Db } from '../db/index.ts'
-import { syncRuns } from '../db/schema.ts'
+import { sales, syncRuns } from '../db/schema.ts'
 import type { Env } from '../types.ts'
 import { type SaleResult, recordSale } from './sales.ts'
 import {
@@ -9,6 +9,7 @@ import {
   requireStripeKey,
   stripeGet,
 } from './stripe-client.ts'
+import { foldInvoiceSale, invoiceForCharge, invoiceMeta, isRenewal } from './stripe-invoices.ts'
 
 /**
  * Stripe → campaign attribution, as a nightly reconcile.
@@ -203,6 +204,33 @@ export async function syncStripe(env: Env, db: Db, opts: SyncOptions = {}): Prom
           continue
         }
 
+        // Same as the webhook's charge path (`core/stripe-invoices.ts`): a charge
+        // not booked yet is matched to its invoice, so an invoice-keyed sale for
+        // the same money is folded onto the charge rather than doubled, and a
+        // renewal is booked without crediting anybody. Only for new charges —
+        // most of a run is the webhook's work being confirmed, and each lookup
+        // is a Stripe round trip.
+        const known = await db
+          .select({ id: sales.id })
+          .from(sales)
+          .where(eq(sales.externalId, charge.id))
+          .get()
+        let invoice: Awaited<ReturnType<typeof invoiceForCharge>> = null
+        if (!known) {
+          try {
+            invoice = await invoiceForCharge(env, charge)
+          } catch (err) {
+            // Unlike the webhook, the reconcile cannot ask for a redelivery, and
+            // a skipped charge falls behind the cursor for good. Book it plainly
+            // and say so; the invoice webhook still fills in the rest.
+            summary.notes.push(
+              `${charge.id}: invoice lookup failed (${err instanceof Error ? err.message.slice(0, 120) : String(err)})`,
+            )
+          }
+          if (invoice) await foldInvoiceSale(db, invoice.id, charge.id)
+        }
+        const renewal = isRenewal(invoice?.billing_reason)
+
         const result: SaleResult = await recordSale(db, {
           email,
           name: charge.billing_details?.name ?? null,
@@ -210,16 +238,23 @@ export async function syncStripe(env: Env, db: Db, opts: SyncOptions = {}): Prom
           currency: charge.currency,
           product: charge.description,
           externalId: charge.id,
-          campaignSlug,
+          // A renewal is revenue, not a campaign's win: nothing named, nothing inferred.
+          campaignSlug: renewal ? null : campaignSlug,
+          ...(renewal ? { attribution: 'explicit' as const } : {}),
           status: refunded ? 'refunded' : 'paid',
           occurredAt: new Date(charge.created * 1000),
-          meta: { source: 'stripe', stripeCustomer: charge.customer },
+          meta: {
+            source: 'stripe',
+            stripeCustomer: charge.customer,
+            ...(invoice ? invoiceMeta(invoice) : {}),
+          },
         })
 
         switch (result.status) {
           case 'recorded':
             summary.salesRecorded++
-            if (!result.campaignId) {
+            // A renewal with no campaign is the rule working, not a gap.
+            if (!result.campaignId && !renewal) {
               summary.unattributed++
               summary.notes.push(`${charge.id}: recorded but no campaign, ${email} has no touches`)
             }
