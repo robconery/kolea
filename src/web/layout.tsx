@@ -947,6 +947,40 @@ th a:hover,th a.on{color:var(--accent)}
 .tscroll{overflow-x:auto;overscroll-behavior-x:contain}
 .tscroll>table{min-width:620px}
 
+/* Phones: a table becomes a stack of rows (labels from web/table-labels.ts).
+   The first cell is the row's title; every other cell is LABEL then value. */
+@media (max-width:700px){
+  table[data-stack]{display:block;min-width:0!important}
+  table[data-stack] thead{display:none}
+  table[data-stack] tbody{display:block}
+  table[data-stack] tbody tr{display:block;padding:14px 0;border-bottom:1px solid var(--hairline)}
+  .card-b.flush table[data-stack] tbody tr{padding:14px 20px}
+  .card-b.flush table[data-stack] td.tick{left:20px}
+  table[data-stack] tbody tr:last-child{border-bottom:0}
+  table[data-stack] td{display:flex;align-items:center;justify-content:space-between;gap:16px;
+    height:auto;min-height:32px;padding:3px 0!important;border:0;text-align:right}
+  table[data-stack] td:empty{display:none}
+  table[data-stack] td::before{content:attr(data-label);flex:0 0 auto;text-align:left;
+    font:600 0.6875rem/1.4 var(--display);text-transform:uppercase;letter-spacing:.08em;color:var(--faint)}
+  table[data-stack] td:not([data-label]){justify-content:flex-end;flex-wrap:wrap;gap:8px;padding-top:10px!important}
+  table[data-stack] td form{margin:0}
+  table[data-stack] td:not([data-label])::before{content:none}
+  table[data-stack] td:first-child:not(.tick),table[data-stack] td.tick+td{display:block;text-align:left;
+    font-size:1rem;padding-bottom:8px!important;overflow-wrap:anywhere}
+  table[data-stack] td:first-child:not(.tick)::before,table[data-stack] td.tick+td::before{content:none}
+  table[data-stack] tbody tr:has(td.tick){position:relative}
+  table[data-stack] td.tick+td{padding-left:36px!important}
+  table[data-stack] td.tick{position:absolute;left:0;top:17px;display:block;width:auto;min-height:0;padding:0!important}
+  /* Here, not in the shell's phone block: this layer comes later and would win. */
+  .tabs{display:flex;flex-wrap:nowrap;max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs a{flex:0 0 auto;white-space:nowrap}
+  .tabs.dup{display:none}
+  table[data-stack] td.num{text-align:right}
+  table[data-stack] tr.rowlink td>a{padding:0!important}
+  .card-b.flush:has(>table[data-stack]),.tscroll:has(>table[data-stack]){overflow-x:visible}
+}
+
 /* The one-line "what should I do about this" that closes every analytics card. */
 .take{display:flex;gap:12px;align-items:flex-start;padding:16px 0 0;margin-top:18px;
   border-top:1px solid var(--hairline);font-size:0.875rem;line-height:1.6;color:var(--ink)}
