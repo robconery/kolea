@@ -123,7 +123,7 @@ describe('Feature: the operator makes and revokes API keys in the admin', () => 
     })
 
     it('shows the scope', () => {
-      expect(page).toContain('<td class="mono">admin</td>')
+      expect(page).toMatch(/<td[^>]*class="mono"[^>]*>admin<\/td>/)
     })
 
     it('stamps the last use when a key is used (SPEC 7.7)', () => {
