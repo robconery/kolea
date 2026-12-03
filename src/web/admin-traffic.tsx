@@ -21,7 +21,7 @@ const C = { views: '#0B6B63', visitors: '#3B679A', opens: '#B2395E' }
 
 export const RANGES = [7, 30, 90] as const
 
-function delta(now: number, before: number): { text: string; up: boolean } | null {
+export function delta(now: number, before: number): { text: string; up: boolean } | null {
   if (before <= 0) return null
   const d = Math.round(((now - before) / before) * 100)
   return { text: `${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}%`, up: d >= 0 }
@@ -65,7 +65,7 @@ function headline(r: TrafficReport): string {
   return `${base}, ${d.up ? 'up' : 'down'} ${d.text.slice(2)} on the ${r.days} days before.`
 }
 
-const Stat: FC<{ n: string; l: string; hint?: string; tint?: string; hi?: boolean; d?: ReturnType<typeof delta> }> = ({
+export const Stat: FC<{ n: string; l: string; hint?: string; tint?: string; hi?: boolean; d?: ReturnType<typeof delta> }> = ({
   n,
   l,
   hint,

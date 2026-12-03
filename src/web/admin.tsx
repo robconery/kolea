@@ -20,6 +20,8 @@ import { customerTiers, headlines, revenueByMonth } from '../core/insights.ts'
 import { signalTrend } from '../core/signal.ts'
 import { trafficReport } from '../core/traffic.ts'
 import { RANGES, TrafficHero } from './admin-traffic.tsx'
+import { FunnelHealth } from './admin-funnel.tsx'
+import { funnelReport } from '../core/funnel.ts'
 import { SignalHero } from './admin-signal.tsx'
 import { activeGoals } from '../core/goals.ts'
 import { GoalBar } from './admin-goals.tsx'
@@ -73,6 +75,9 @@ admin.get('/', async (c) => {
   const rangeParam = Number(c.req.query('range'))
   const range = (RANGES as readonly number[]).includes(rangeParam) ? rangeParam : 30
   const traffic = await trafficReport(db, { siteUrl: c.env.SITE_URL, days: range })
+  // ⭐ Funnel health, straight under it and in the same window: who came, and
+  // then what happened to them.
+  const funnel = await funnelReport(db, { days: range, visitors: traffic.totals.visitors })
 
   // ⭐ Goals sit under the money because they are the question the money can't
   // answer on its own: revenue says how much came in, a goal says whether that
@@ -145,6 +150,8 @@ admin.get('/', async (c) => {
       ) : null}
 
       <TrafficHero report={traffic} siteUrl={c.env.SITE_URL} />
+
+      <FunnelHealth report={funnel} />
 
       <SignalHero trend={trend} />
 

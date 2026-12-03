@@ -490,6 +490,16 @@ input[type=color]{width:44px;height:32px;padding:2px;border:0;border-radius:8px;
   text-overflow:ellipsis;white-space:nowrap}
 .tr-url:hover{color:var(--accent)}
 .tr-list .meter{height:4px;margin-top:7px}
+.fn-leaks ul{margin:6px 0 0;padding-left:18px}
+.fn-leaks li{margin:2px 0}
+.fn-card .tscroll{margin:0 0 4px}
+.fn-table td{vertical-align:top}
+.fn-table td a{color:var(--ink);font-weight:500}
+.fn-table td a:hover{color:var(--accent)}
+.fn-sub{font-size:0.75rem;margin-top:3px}
+.fn-sub a{color:inherit!important;font-weight:400!important}
+.fn-more{float:right;font:500 0.75rem/1 var(--display);text-transform:none;letter-spacing:0;color:var(--muted)}
+.fn-more:hover{color:var(--accent)}
 
 /* ── Signal: the hero score. Colour carries meaning here, so every band is
    also named in words beside it, and nothing is legible by hue alone. */
