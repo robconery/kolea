@@ -1,5 +1,12 @@
 import { Hono } from 'hono'
-import { type ResendTarget, sendAgain, undeliveredMail } from '../core/undelivered.ts'
+import {
+  type ResendTarget,
+  clearUndelivered,
+  restoreCleared,
+  sendAgain,
+  sendAllAgain,
+  undeliveredMail,
+} from '../core/undelivered.ts'
 import { getDb } from '../db/index.ts'
 import type { Env } from '../types.ts'
 import { Flash, Layout, fmtDate } from './layout.tsx'
@@ -50,6 +57,8 @@ const SendCheckedAgain = ({ id }: { id: number }) => (
 undeliveredAdmin.get('/undelivered', async (c) => {
   const db = getDb(c.env)
   const report = await undeliveredMail(db)
+  const listed = report.total + report.checkFirstTotal + report.notOffered.reduce((n, g) => n + g.count, 0)
+  const fmt = (n: number) => n.toLocaleString('en-US')
 
   return c.html(
     <Layout title="Undelivered" nav="undel">
@@ -63,6 +72,32 @@ undeliveredAdmin.get('/undelivered', async (c) => {
             mailed twice.
           </div>
         </div>
+        {listed > 0 ? (
+          <div class="actions">
+            {report.total > 0 ? (
+              <form
+                method="post"
+                action="/undelivered/send-all-again"
+                onsubmit={`return confirm(${JSON.stringify(
+                  `Send all ${fmt(report.total)} again? Mail under "Check before sending" is left alone.`,
+                )})`}
+              >
+                <input type="hidden" name="confirm" value="send-all-again" />
+                <button class="btn primary">Send all {fmt(report.total)} again</button>
+              </form>
+            ) : null}
+            <form
+              method="post"
+              action="/undelivered/clear"
+              onsubmit={`return confirm(${JSON.stringify(
+                `Clear all ${fmt(listed)} off this list? Nothing is sent or deleted, and you can bring them back.`,
+              )})`}
+            >
+              <input type="hidden" name="confirm" value="clear" />
+              <button class="btn">Clear the list</button>
+            </form>
+          </div>
+        ) : null}
       </div>
 
       <Flash msg={c.req.query('flash')} kind={c.req.query('kind')} />
@@ -231,6 +266,15 @@ undeliveredAdmin.get('/undelivered', async (c) => {
         </div>
       ) : null}
 
+      {report.cleared > 0 ? (
+        <form method="post" action="/undelivered/restore" class="faint" style="margin:0 0 12px">
+          {fmt(report.cleared)} cleared {report.cleared === 1 ? 'message is' : 'messages are'} hidden from
+          this list. They still count as failed.{' '}
+          <input type="hidden" name="confirm" value="restore" />
+          <button class="btn sm">Bring them back</button>
+        </form>
+      ) : null}
+
       {report.renderedToOutbox > 0 ? (
         <p class="faint">
           {report.renderedToOutbox.toLocaleString('en-US')} messages were rendered to the{' '}
@@ -270,4 +314,33 @@ undeliveredAdmin.post('/undelivered/send-again', async (c) => {
         : `Queued ${result.requeued.toLocaleString('en-US')} to send again.`,
     ),
   )
+})
+
+undeliveredAdmin.post('/undelivered/send-all-again', async (c) => {
+  const form = await c.req.parseBody()
+  if (form.confirm !== 'send-all-again') return c.redirect(back('Nothing was sent.', 'warn'))
+  const { requeued } = await sendAllAgain(c.env, getDb(c.env))
+  return c.redirect(
+    back(
+      requeued === 0
+        ? 'Nothing left to send: it has already been sent again.'
+        : `Queued ${requeued.toLocaleString('en-US')} to send again.`,
+    ),
+  )
+})
+
+undeliveredAdmin.post('/undelivered/clear', async (c) => {
+  const form = await c.req.parseBody()
+  if (form.confirm !== 'clear') return c.redirect(back('Nothing was cleared.', 'warn'))
+  const { cleared } = await clearUndelivered(getDb(c.env))
+  return c.redirect(
+    back(cleared === 0 ? 'Nothing to clear.' : `Cleared ${cleared.toLocaleString('en-US')}. Nothing was sent.`),
+  )
+})
+
+undeliveredAdmin.post('/undelivered/restore', async (c) => {
+  const form = await c.req.parseBody()
+  if (form.confirm !== 'restore') return c.redirect(back('Nothing changed.', 'warn'))
+  const { restored } = await restoreCleared(getDb(c.env))
+  return c.redirect(back(`Brought back ${restored.toLocaleString('en-US')}.`))
 })

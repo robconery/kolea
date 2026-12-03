@@ -90,9 +90,21 @@ export interface UndeliveredReport {
   notOffered: { label: string; count: number; reason: string }[]
   /** Mail the console provider rendered to the Outbox instead of the wire. */
   renderedToOutbox: number
+  /** Failed mail the operator cleared off this list. Still failed, still counted. */
+  cleared: number
 }
 
 const CANCELLED = 'broadcast cancelled'
+
+/**
+ * ⭐ Cleared by the operator: "I've seen these, stop showing them." The row
+ * stays `failed` (it did fail, and every count of failures still says so) and
+ * keeps its original error behind this prefix, so a clear is a label, not a
+ * delete, and `restoreCleared` takes it back exactly.
+ */
+export const CLEARED = 'cleared: '
+const CLEARED_LIKE = `${CLEARED}%`
+const notCleared = () => or(isNull(messages.error), notLike(messages.error, CLEARED_LIKE))
 
 /** A preview copy. It names its step (and a broadcast preview names nothing), so
     it must not be counted as one of that step's real recipients. */
@@ -115,6 +127,7 @@ function failedOutright() {
     eq(messages.status, 'failed'),
     isNull(messages.providerMessageId),
     or(isNull(messages.error), and(ne(messages.error, CANCELLED), notLike(messages.error, UNKNOWN_LIKE))),
+    notCleared(),
     notCancelledBroadcast(),
   )
 }
@@ -149,6 +162,7 @@ function checkFirst() {
     eq(messages.status, 'failed'),
     or(isNotNull(messages.providerMessageId), like(messages.error, UNKNOWN_LIKE)),
     or(isNull(messages.error), ne(messages.error, CANCELLED)),
+    notCleared(),
     notCancelledBroadcast(),
   )
 }
@@ -298,7 +312,16 @@ export async function undeliveredMail(db: Db, recentLimit = 100): Promise<Undeli
     })),
   ].sort((a, b) => (b.lastAt?.getTime() ?? 0) - (a.lastAt?.getTime() ?? 0))
 
-  return { groups, recent, total, checkFirst: checkFirstRows, checkFirstTotal, notOffered, renderedToOutbox }
+  const cleared =
+    (
+      await db
+        .select({ n: count() })
+        .from(messages)
+        .where(and(eq(messages.status, 'failed'), like(messages.error, CLEARED_LIKE)))
+        .get()
+    )?.n ?? 0
+
+  return { groups, recent, total, checkFirst: checkFirstRows, checkFirstTotal, notOffered, renderedToOutbox, cleared }
 }
 
 /**
@@ -365,6 +388,13 @@ export async function sendAgain(
   }
 
   const ids = await resendableIds(db, target, opts)
+  const claimed = await claim(db, ids)
+  await dispatch(env, db, claimed)
+  return { ok: true, requeued: claimed.length }
+}
+
+/** Move these ids from `failed` back to `queued`; returns the ones that moved. */
+async function claim(db: Db, ids: number[]): Promise<number[]> {
   const claimed: number[] = []
   for (let i = 0; i < ids.length; i += CHUNK) {
     // The claim: only rows still `failed` move, so a second click, or a second
@@ -379,7 +409,47 @@ export async function sendAgain(
       .returning({ id: messages.id })
     claimed.push(...moved.map((m) => m.id))
   }
+  return claimed
+}
 
+/**
+ * ⭐ Send everything on the list again, in one go: every broadcast group, every
+ * sequence step and every single message the page offers for sending again.
+ *
+ * Exactly the rows the per-group buttons would claim, and nothing more: the
+ * "check before sending" mail (it may already be in the inbox) and the
+ * sequence mail that is not offered are never part of it. Same claim, same
+ * consent check before the provider call, so nobody is mailed twice.
+ */
+export async function sendAllAgain(env: Env, db: Db): Promise<{ requeued: number }> {
+  const rows = await db.select({ id: messages.id }).from(messages).where(resendable()).orderBy(messages.id).all()
+  const claimed = await claim(db, rows.map((r) => r.id))
   await dispatch(env, db, claimed)
-  return { ok: true, requeued: claimed.length }
+  return { requeued: claimed.length }
+}
+
+/**
+ * ⭐ Clear the list: every failed message it shows (offered, check-first, not
+ * offered) is labelled cleared and stops being shown. Nothing is deleted and
+ * nothing is sent; `restoreCleared` brings them all back.
+ */
+export async function clearUndelivered(db: Db): Promise<{ cleared: number }> {
+  const moved = await db
+    .update(messages)
+    .set({ error: sql`${CLEARED} || coalesce(${messages.error}, 'no error given')` })
+    .where(and(eq(messages.status, 'failed'), or(failedOutright(), checkFirst())))
+    .returning({ id: messages.id })
+  return { cleared: moved.length }
+}
+
+/** Undo every clear: the original error comes back and so does the row on the list. */
+export async function restoreCleared(db: Db): Promise<{ restored: number }> {
+  const moved = await db
+    .update(messages)
+    .set({
+      error: sql`nullif(substr(${messages.error}, ${CLEARED.length + 1}), 'no error given')`,
+    })
+    .where(and(eq(messages.status, 'failed'), like(messages.error, CLEARED_LIKE)))
+    .returning({ id: messages.id })
+  return { restored: moved.length }
 }
