@@ -172,7 +172,7 @@ export function attachSaveShortcut(): void {
       if (composer) {
         e.preventDefault()
         // Holding the keys down repeats the event; one save is the answer.
-        if (!e.repeat) void save()
+        if (!e.repeat) void save(true)
         return
       }
       // A page with no marked button keeps the browser's own Save. A page with
@@ -236,15 +236,16 @@ function clearTimers(): void {
  * older one can never win — and a brand-new draft's second write always carries
  * the id its first one created, so it updates rather than filing a copy.
  */
-export function save(): Promise<void> {
+export function save(loud = false): Promise<void> {
   const c = composer
   if (!c) return Promise.resolve()
-  if (c.inFlight) return c.inFlight.then(() => (c.dirty ? save() : undefined))
+  if (c.inFlight) return c.inFlight.then(() => (c.dirty ? save(loud) : loud && !c.failed ? toast('Saved.') : undefined))
 
   clearTimers()
   c.sync()
   const body = new FormData(c.form)
   const sent = snapshot(body)
+  const wasFailed = c.failed
   c.dirty = false
   setStatus('Saving…')
 
@@ -280,6 +281,9 @@ export function save(): Promise<void> {
       c.attempts = 0
       // Typed into while the write was out: those words are not in it.
       setStatus(c.dirty ? 'Unsaved' : `Saved ${clock()}`)
+      // You asked (Ctrl-S), so you get an answer you can't miss. A failure
+      // that has now cleared gets one too. The timed saves stay quiet.
+      if (loud || wasFailed) toast('Saved.')
     })
     .catch(() => {
       // Offline, or the Worker blinked. The draft is still in the editor.
@@ -295,6 +299,8 @@ export function save(): Promise<void> {
 
 /** A write that did not land: keep the draft dirty, say so, and maybe retry. */
 function failed(c: Composer, reason: string, retry: boolean): void {
+  // Toast the first failure only; the retries keep the status line current.
+  if (!c.failed) toast(reason ? `Not saved: ${reason}` : 'Not saved. Retrying.', true)
   c.dirty = true
   c.failed = true
   c.refused = !retry
@@ -310,6 +316,11 @@ function failed(c: Composer, reason: string, retry: boolean): void {
     c.retryTimer = null
     void save()
   }, wait)
+}
+
+/** Show a toast through the page's TOAST_JS (layout.tsx), when it is there. */
+function toast(msg: string, warn = false): void {
+  ;(window as unknown as { kToast?: (m: string, w?: boolean) => void }).kToast?.(msg, warn)
 }
 
 /** The server's "no": a draft that has left draft, or a row that is gone. */

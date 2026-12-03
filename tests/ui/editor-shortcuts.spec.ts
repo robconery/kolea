@@ -44,6 +44,20 @@ test.describe('Keyboard shortcuts', () => {
     await expect(state(page)).toHaveText(/^Saved/, { timeout: 3000 })
   })
 
+  test('⌘S in the composer pops a toast you cannot miss', async ({ page }) => {
+    await newDraft(page)
+    await page.locator('#subject').fill(`Toasted ${Date.now()}`)
+    await page.keyboard.press('ControlOrMeta+s')
+
+    await expect(page.locator('.toasts .toast')).toHaveText('Saved.', { timeout: 3000 })
+  })
+
+  test('a saved page shows its message as a toast, and a reload does not repeat it', async ({ page }) => {
+    await page.goto('/broadcasts?flash=Saved.')
+    await expect(page.locator('.toasts .toast')).toHaveText('Saved.')
+    expect(new URL(page.url()).searchParams.has('flash')).toBe(false)
+  })
+
   test('⌘S in the composer never reaches the browser', async ({ page }) => {
     await newDraft(page)
     await watchSaveKey(page)

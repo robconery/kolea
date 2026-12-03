@@ -193,6 +193,12 @@ but there is a migration to apply and four things to do on your first visit.
 
 ### Changed
 
+- **Saves answer with a toast.** "Saved.", "Not saved: …" and every other result
+  of a form now pops up at the bottom of the screen instead of sitting at the top
+  of the page or in small type beside the Save button. Confirmations fade after
+  four seconds; warnings stay until you tap them. Ctrl-S / ⌘S in the composer
+  toasts too, and so does an autosave that fails or recovers. Reloading the page
+  doesn't repeat the message.
 - **Subscription renewals count as revenue, not as conversions.** A subscription
   renewing on its own is still a sale and still in every revenue total, but it
   no longer credits whatever email the subscriber last clicked, and it is not

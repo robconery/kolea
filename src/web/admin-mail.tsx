@@ -368,12 +368,11 @@ mail.get('/broadcasts/new', async (c) => {
 })
 
 /**
- * The result of the last save or preview, alongside the Save button — Kit's
- * "Saved" tell. A refusal ("not a subscriber") has to look different from a
- * confirmation, or a preview that never left reads as one that did.
+ * The result of the last save or preview, as a toast (see Flash). A refusal
+ * ("not a subscriber") is a warning toast, so a preview that never left can't
+ * read as one that did.
  */
-const FootNote = ({ msg, kind }: { msg?: string; kind?: string }) =>
-  msg ? <span class={kind === 'warn' ? 'foot-warn' : 'faint'}>{msg}</span> : null
+const FootNote = Flash
 
 /**
  * Save the draft, then mail one copy to the operator's own address.

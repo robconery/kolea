@@ -568,8 +568,8 @@ purchaseMailAdmin.get('/purchase-mail/new', async (c) =>
   ),
 )
 
-const FootNote = ({ msg, kind }: { msg?: string; kind?: string }) =>
-  msg ? <span class={kind === 'warn' ? 'foot-warn' : 'faint'}>{msg}</span> : null
+// The result of the last save or preview, as a toast (see Flash).
+const FootNote = Flash
 
 purchaseMailAdmin.post('/purchase-mail', async (c) => {
   const db = getDb(c.env)
