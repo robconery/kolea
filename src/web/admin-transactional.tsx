@@ -172,8 +172,8 @@ const Side: FC<{ t?: TransactionalTemplate; usage?: number }> = ({ t, usage }) =
   </>
 )
 
-const FootNote = ({ msg, kind }: { msg?: string; kind?: string }) =>
-  msg ? <span class={kind === 'warn' ? 'foot-warn' : 'faint'}>{msg}</span> : null
+// The result of the last save or preview, as a toast (see Flash).
+const FootNote = Flash
 
 // ───────────────────────────────────────────────── the list
 

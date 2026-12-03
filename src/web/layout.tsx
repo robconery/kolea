@@ -325,6 +325,32 @@ code,kbd,pre,samp{font-family:var(--mono)}
 .flash.warn{background:var(--caution-soft);box-shadow:inset 0 0 0 1px rgba(180,83,12,.18)}
 .flash.warn::before{background:var(--caution)}
 
+/* Toast: the answer to a save, wherever you are on the page. Pinned bottom
+   centre, above the phone tab bar. A confirmation leaves on its own; a warning
+   stays until you tap it, because you have to read it. */
+.toasts{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));z-index:60;
+  display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%);
+  width:max-content;max-width:calc(100vw - 32px);pointer-events:none}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));z-index:60;
+  transform:translateX(-50%);max-width:calc(100vw - 32px);
+  display:flex;align-items:center;gap:10px;padding:11px 16px 11px 14px;border-radius:12px;
+  font-size:0.875rem;line-height:1.35;color:#FFFDF8;background:var(--ink);box-shadow:var(--shadow-lifted);
+  cursor:pointer;pointer-events:auto;animation:toast-in .32s var(--spring) both,toast-out .3s var(--settle) 4.2s forwards}
+.toasts .toast{position:static;transform:none}
+.toast::before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:#7FD08A}
+.toast.warn{animation:toast-in .32s var(--spring) both;background:#3A2414}
+.toast.warn::before{background:#F0A35E}
+.toast.gone{animation:toast-out .2s var(--settle) forwards}
+@keyframes toast-in{from{opacity:0;translate:0 12px}to{opacity:1;translate:0 0}}
+@keyframes toast-out{to{opacity:0;translate:0 8px;visibility:hidden}}
+@media (max-width:1023px){
+  .toasts,.toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+}
+@media (prefers-reduced-motion:reduce){
+  @keyframes toast-in{from{opacity:0}to{opacity:1}}
+  @keyframes toast-out{to{opacity:0;visibility:hidden}}
+}
+
 /* Empty: a glyph in a gold circle, kept soft so the action leads. */
 .empty{padding:48px 20px;text-align:center;color:var(--faint)}
 .empty::before{content:'';display:block;width:44px;height:44px;margin:0 auto 16px;border-radius:50%;
@@ -1548,6 +1574,23 @@ var on=d.querySelector('.secbar .on');if(on){var s=on.parentNode;s.scrollLeft=on
 var b=d.querySelector('.mobar .back');if(b&&location.pathname!==b.getAttribute('href'))b.hidden=false})()`
 
 /**
+ * Toasts on every console page. `window.kToast(msg, warn)` shows one (the
+ * composer calls it after Ctrl-S). On load it gathers the page's own Flash
+ * toast, or makes one when a redirect carried `?flash=` to a page that renders
+ * none, then drops `flash`/`kind` from the address so a reload stays quiet.
+ * Tap a toast to dismiss it. textContent only: the message is never HTML.
+ */
+const TOAST_JS = `(function(){var d=document,w=window,box;
+function stack(){if(!box){box=d.createElement('div');box.className='toasts';box.setAttribute('aria-live','polite');d.body.appendChild(box)}return box}
+function bye(t){t.classList.add('gone');setTimeout(function(){t.remove()},250)}
+function keep(t){stack().appendChild(t);t.addEventListener('click',function(){bye(t)});if(!t.classList.contains('warn'))setTimeout(function(){t.remove()},4600)}
+w.kToast=function(m,warn){var t=d.createElement('div');t.className=warn?'toast warn':'toast';t.setAttribute('role',warn?'alert':'status');t.textContent=m;keep(t);return t};
+var q=new URLSearchParams(location.search),m=q.get('flash'),own=d.querySelectorAll('[data-toast]');
+for(var i=0;i<own.length;i++)keep(own[i]);
+if(m&&!own.length)w.kToast(m,q.get('kind')==='warn');
+if(m!==null){q.delete('flash');q.delete('kind');var s=q.toString();history.replaceState(history.state,'',location.pathname+(s?'?'+s:'')+location.hash)}})()`
+
+/**
  * The site icons: the kōlea on its cream tile, at the sizes browsers and phones ask for.
  *
  * `open` is for pages a reader sees without signing in. The plain paths sit
@@ -1620,6 +1663,7 @@ export const Layout: FC<
         <TabBar nav={nav} />
       </div>
       <script dangerouslySetInnerHTML={{ __html: SHELL_JS }} />
+      <script dangerouslySetInnerHTML={{ __html: TOAST_JS }} />
     </body>
   </html>
 )
@@ -2008,12 +2052,23 @@ export const ComposeLayout: FC<
           {extra}
         </div>
       </div>
+      <script dangerouslySetInnerHTML={{ __html: TOAST_JS }} />
     </body>
   </html>
 )
 
+/**
+ * The answer to the last action (`?flash=…&kind=warn`), shown as a toast. It
+ * works without JavaScript (CSS fades a confirmation out); with it, TOAST_JS
+ * gathers it into the toast stack and takes the message out of the address bar
+ * so a reload doesn't say it again.
+ */
 export const Flash: FC<{ msg?: string; kind?: string }> = ({ msg, kind }) =>
-  msg ? <div class={kind === 'warn' ? 'flash warn' : 'flash'}>{msg}</div> : null
+  msg ? (
+    <div class={kind === 'warn' ? 'toast warn' : 'toast'} role={kind === 'warn' ? 'alert' : 'status'} data-toast>
+      {msg}
+    </div>
+  ) : null
 
 export function fmtDate(d: Date | null | undefined): string {
   if (!d) return '-'
