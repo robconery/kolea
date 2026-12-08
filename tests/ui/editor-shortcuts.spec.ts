@@ -55,6 +55,9 @@ test.describe('Keyboard shortcuts', () => {
   test('a saved page shows its message as a toast, and a reload does not repeat it', async ({ page }) => {
     await page.goto('/broadcasts?flash=Saved.')
     await expect(page.locator('.toasts .toast')).toHaveText('Saved.')
+    // Top centre, where the eye is after pressing Save in the bar.
+    const box = await page.locator('.toasts .toast').boundingBox()
+    expect(box!.y).toBeLessThan(80)
     expect(new URL(page.url()).searchParams.has('flash')).toBe(false)
   })
 

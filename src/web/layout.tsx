@@ -325,30 +325,39 @@ code,kbd,pre,samp{font-family:var(--mono)}
 .flash.warn{background:var(--caution-soft);box-shadow:inset 0 0 0 1px rgba(180,83,12,.18)}
 .flash.warn::before{background:var(--caution)}
 
-/* Toast: the answer to a save, wherever you are on the page. Pinned bottom
-   centre, above the phone tab bar. A confirmation leaves on its own; a warning
-   stays until you tap it, because you have to read it. */
-.toasts{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));z-index:60;
+/* Toast: the answer to a save you asked for (the Save button, Ctrl-S).
+   Pinned top centre, where the eye already is after pressing a button in the
+   bar. A confirmation fades after a few seconds; a warning stays until you tap
+   it, because you have to read it. */
+.toasts{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));z-index:60;
   display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%);
   width:max-content;max-width:calc(100vw - 32px);pointer-events:none}
-.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));z-index:60;
+.toast{position:fixed;left:50%;top:calc(16px + env(safe-area-inset-top));z-index:60;
   transform:translateX(-50%);max-width:calc(100vw - 32px);
   display:flex;align-items:center;gap:10px;padding:11px 16px 11px 14px;border-radius:12px;
   font-size:0.875rem;line-height:1.35;color:#FFFDF8;background:var(--ink);box-shadow:var(--shadow-lifted);
-  cursor:pointer;pointer-events:auto;animation:toast-in .32s var(--spring) both,toast-out .3s var(--settle) 4.2s forwards}
+  cursor:pointer;pointer-events:auto;animation:toast-in .32s var(--spring) both,toast-out .3s var(--settle) 3.2s forwards}
 .toasts .toast{position:static;transform:none}
 .toast::before{content:'';flex:none;width:8px;height:8px;border-radius:50%;background:#7FD08A}
 .toast.warn{animation:toast-in .32s var(--spring) both;background:#3A2414}
 .toast.warn::before{background:#F0A35E}
 .toast.gone{animation:toast-out .2s var(--settle) forwards}
-@keyframes toast-in{from{opacity:0;translate:0 12px}to{opacity:1;translate:0 0}}
-@keyframes toast-out{to{opacity:0;translate:0 8px;visibility:hidden}}
-@media (max-width:1023px){
-  .toasts,.toast{bottom:calc(84px + env(safe-area-inset-bottom))}
-}
+@keyframes toast-in{from{opacity:0;translate:0 -12px}to{opacity:1;translate:0 0}}
+@keyframes toast-out{to{opacity:0;translate:0 -8px;visibility:hidden}}
+/* Autosave's "it landed": a small pill that rises out of the save bar, bottom
+   centre, and fades. Quieter than a toast; nobody asked for this save. */
+.autosaved{position:absolute;left:50%;bottom:calc(100% + 12px);z-index:30;transform:translateX(-50%);
+  display:flex;align-items:center;gap:7px;padding:6px 12px 6px 10px;border-radius:999px;
+  font-size:0.75rem;line-height:1.2;white-space:nowrap;color:var(--ink);background:var(--canvas);
+  box-shadow:0 0 0 1px var(--hairline),var(--shadow-lifted);pointer-events:none;opacity:0;visibility:hidden}
+.autosaved::before{content:'';flex:none;width:6px;height:6px;border-radius:50%;background:#3E9B4F}
+.autosaved.on{animation:saved-pulse 2.4s var(--settle) both}
+@keyframes saved-pulse{0%{opacity:0;visibility:visible;translate:0 6px}10%{opacity:1;translate:0 0}
+  70%{opacity:1;translate:0 0}100%{opacity:0;visibility:hidden;translate:0 0}}
 @media (prefers-reduced-motion:reduce){
   @keyframes toast-in{from{opacity:0}to{opacity:1}}
   @keyframes toast-out{to{opacity:0;visibility:hidden}}
+  @keyframes saved-pulse{0%{opacity:0;visibility:visible}10%,70%{opacity:1}100%{opacity:0;visibility:hidden}}
 }
 
 /* Empty: a glyph in a gold circle, kept soft so the action leads. */
@@ -1583,7 +1592,7 @@ var b=d.querySelector('.mobar .back');if(b&&location.pathname!==b.getAttribute('
 const TOAST_JS = `(function(){var d=document,w=window,box;
 function stack(){if(!box){box=d.createElement('div');box.className='toasts';box.setAttribute('aria-live','polite');d.body.appendChild(box)}return box}
 function bye(t){t.classList.add('gone');setTimeout(function(){t.remove()},250)}
-function keep(t){stack().appendChild(t);t.addEventListener('click',function(){bye(t)});if(!t.classList.contains('warn'))setTimeout(function(){t.remove()},4600)}
+function keep(t){stack().appendChild(t);t.addEventListener('click',function(){bye(t)});if(!t.classList.contains('warn'))setTimeout(function(){t.remove()},3600)}
 w.kToast=function(m,warn){var t=d.createElement('div');t.className=warn?'toast warn':'toast';t.setAttribute('role',warn?'alert':'status');t.textContent=m;keep(t);return t};
 var q=new URLSearchParams(location.search),m=q.get('flash'),own=d.querySelectorAll('[data-toast]');
 for(var i=0;i<own.length;i++)keep(own[i]);
@@ -2046,6 +2055,8 @@ export const ComposeLayout: FC<
                   It is the only running commentary the composer gives, which is
                   why it sits next to the button it is reassuring you about. */}
               <span class="save-state" data-save-state />
+              {/* Autosave's quiet "it landed": the composer flashes it (`client/composer.ts`). */}
+              <span class="autosaved" data-saved-pulse aria-hidden="true" />
               <div class="compose-acts">{foot}</div>
             </footer>
           </form>
