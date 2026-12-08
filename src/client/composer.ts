@@ -282,8 +282,10 @@ export function save(loud = false): Promise<void> {
       // Typed into while the write was out: those words are not in it.
       setStatus(c.dirty ? 'Unsaved' : `Saved ${clock()}`)
       // You asked (Ctrl-S), so you get an answer you can't miss. A failure
-      // that has now cleared gets one too. The timed saves stay quiet.
+      // that has now cleared gets one too. A timed save gets the small pill
+      // at the bottom: seen if you look, gone before it is in the way.
       if (loud || wasFailed) toast('Saved.')
+      else if (!c.dirty) pulse(`Saved ${clock()}`)
     })
     .catch(() => {
       // Offline, or the Worker blinked. The draft is still in the editor.
@@ -316,6 +318,17 @@ function failed(c: Composer, reason: string, retry: boolean): void {
     c.retryTimer = null
     void save()
   }, wait)
+}
+
+/** Flash the autosave pill above the save bar (`.autosaved` in layout.tsx). */
+function pulse(msg: string): void {
+  const el = document.querySelector<HTMLElement>('[data-saved-pulse]')
+  if (!el) return
+  el.textContent = msg
+  // Restart the fade when saves land close together.
+  el.classList.remove('on')
+  void el.offsetWidth
+  el.classList.add('on')
 }
 
 /** Show a toast through the page's TOAST_JS (layout.tsx), when it is there. */

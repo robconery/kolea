@@ -35,6 +35,13 @@ test.describe('Autosave', () => {
     await expect(page.locator('.bm-prose')).toContainText(words)
   })
 
+  test('a timed save flashes a small "Saved" at the bottom, not a toast', async ({ page }) => {
+    await newDraft(page)
+    await page.locator('#subject').pressSequentially(`Quietly saved ${Date.now()}`)
+    await expect(page.locator('[data-saved-pulse].on')).toHaveText(/^Saved/, { timeout: 10_000 })
+    await expect(page.locator('.toasts .toast')).toHaveCount(0)
+  })
+
   test('typing in the subject and pausing saves it', async ({ page }) => {
     const subject = `A subject nobody saved by hand ${Date.now()}`
     await newDraft(page)
