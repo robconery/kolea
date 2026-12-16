@@ -9,7 +9,7 @@ that grows from 500 to 15,000 people costs about the same to run.
 
 | Service | What Kōlea uses it for | Tier you need | Cost |
 |---|---|---|---|
-| **Cloudflare Workers** | The app itself, plus D1 (the database), Queues (sending) and Cron (schedules) | **Workers Paid** | **$5/month** |
+| **Cloudflare Workers** | The app itself, plus D1 (the database), Queues (sending, and the events that come back) and Cron (schedules) | **Workers Paid** | **$5/month** |
 | **Cloudflare R2** | Uploaded images and lead-magnet files | Free tier: 10 GB, no bandwidth charges | Free for almost everyone. $0.015/GB-month past 10 GB |
 | **Cloudflare Zero Trust** | The login in front of your admin console | Free plan. You're one user | Free. Cloudflare asks for a card when you sign up |
 | **A domain on Cloudflare** | Your admin host, your site, your sending address | Any registrar. Cloudflare just has to run its DNS | What you already pay, roughly $10 to $15/year |
@@ -33,8 +33,11 @@ three other limits that stop Kōlea from sending, even for a small list:
 | Resend free tier | 100 emails/day | $20/mo for 50k | A 500-person broadcast is blocked by Resend before Cloudflare even matters. |
 
 The $5 includes more than a mailing list will use: 10 million requests, 1 million
-queue operations (about 330,000 emails, at roughly three operations each), 50 million
-database writes and 5 GB of database a month.
+queue operations, 50 million database writes and 5 GB of database a month. Each email
+costs about three queue operations to send, and about three more for each thing that
+comes back about it (delivered, an open, a click), which wait on the event queue so a
+big send can't swamp the database. Call it ten operations an email: about 100,000
+emails a month inside the plan, and $0.40 per million operations past it.
 
 ### 📐 What that looks like for real lists
 

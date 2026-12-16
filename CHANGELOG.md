@@ -11,6 +11,19 @@ but there is a migration to apply and four things to do on your first visit.
 
 ### ⚠️ Before you pull
 
+- **Create the event queue, then add it to your `wrangler.jsonc`.** Provider
+  webhooks, opens and clicks now wait on a queue and are written to the database
+  at a pace it can take, so a big send can no longer swamp D1 and take the
+  console, the pixel and the unsubscribe page down with it.
+
+  ```bash
+  bunx wrangler queues create kolea-events
+  ```
+
+  Then copy the `EVENT_QUEUE` producer and the `kolea-events` consumer from
+  `wrangler.template.jsonc` into both the top level and `env.production` of your
+  own config. Skip this and nothing breaks: without the binding every event is
+  written as it arrives, as before.
 - **Apply migration 0030 before you deploy the new code.** The order matters:
 
   ```bash

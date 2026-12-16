@@ -136,6 +136,8 @@ One Cloudflare Worker. Three entry points, one D1 database, one mail port.
    Cron  17 9 * * * ─────┤               Stripe reconcile + catalog │
                          │                                          │
    Queue kolea-send ─────┤  queue()      claim → consent → send     │
+   Queue kolea-events ───┤               apply webhooks, opens,     │
+                         │               clicks, refused choices    │
    Queue …-dlq ──────────┤               mark failed (never sends)  │
                          └───────────┬──────────────────────────────┘
                                      │
@@ -196,6 +198,7 @@ across the network at send time.
 | `tagging.ts` | Tag CRUD, merge, and the event→tag rule engine. Sits on the open/click hot path — must stay cheap and must never throw. | Auto-tagging. |
 | `campaigns.ts` | Campaigns and the `attributions` touch ledger. | Attribution. |
 | `sales.ts` · `sale-import.ts` | `recordSale`, refunds, revenue rollups. `sale-import.ts` books past sales from a CSV: no mail, no automation, no inferred attribution. | Money. |
+| ⭐ `inbox.ts` · `preference-actions.ts` | The event inbox: `enqueue` at the door, `consumeEvents` at a pace D1 can take. `applyPreferenceAction` is the one way a preference-center choice is applied, so a choice the database refused can be queued and applied later through the same code. | Anything a high-volume public route writes. |
 | `events.ts` · `machine-opens.ts` | `recordEvent` — the single funnel for opens, clicks, and provider events. `recordOpen` asks `classifyOpen` (pure) whether a pixel hit was a machine. `markRefused` flips mail the provider took and then refused to `failed`. | Tracking. |
 | `tracking-host.ts` | Where the pixel and tracked links point: `TRACKING_HOST`, or `PUBLIC_URL`. Hosts are append-only. | The tracking hostname. |
 | `domains.ts` | Sending domains: the records a domain needs, the DNS check, the status transitions, one-click Cloudflare DNS. | Domain setup. |
@@ -473,7 +476,16 @@ deliberate choice.
    the same messages regrouped.
 4. Provider webhooks POST delivery/bounce/complaint → `events` rows; hard bounces
    and complaints write `suppressions`.
-5. Open pixel and click redirect write `events` and 302 onward. `recordEvent`
+   ⭐ **Through the event inbox** (`core/inbox.ts`). The webhook route checks the
+   signature, puts the events on `EVENT_QUEUE` and answers 200; the pixel and
+   the click redirect do the same. A consumer pinned to two batches of 25
+   applies them. A send of 13k once brought back 11k `delivered` webhooks in
+   five minutes, and applied on arrival they took D1 down with every route
+   behind it. Counts now trail by a minute or two. Every job is safe twice
+   (provider dedupe keys; `q:<queue message id>` for opens and clicks), and a
+   dead-lettered job is applied again from the DLQ, never dropped. Without the
+   binding each route applies inline, as it always did.
+5. Open pixel and click redirect write `events` (via the inbox) and 302 onward. `recordEvent`
    also runs tag rules, which can start a `tag_added` sequence. That chain is
    intentional.
 6. Exhausted retries land in `kolea-dlq`, whose handler **has no send path** —
@@ -750,7 +762,7 @@ catching it in every tool description. The four prompts are in `mcp/prompts.ts`.
 |---|---|
 | **D1: 1,000 queries per Worker invocation** | Everything that loops over people is paged. Broadcasts materialize across ticks with a cursor. Segment predicates hit pre-aggregated `purchase_stats` rather than summing every `purchases` row. The minutely cron runs several jobs in one invocation, so they share one `QueryBudget` (see [The minutely tick](#the-minutely-tick)). Imports, clean-ups, Ghostwriter takes and webhook deliveries all advance a page at a time from a row that holds their place. |
 | **D1: 100 bound parameters per statement** | Every `IN (…)` list and bulk insert is chunked, at 90 where a statement also binds fixed parameters. The test D1 (`tests/support/d1.ts`) refuses a 101st parameter and counts statements, so a spec fails the way production would. |
-| **D1: single-threaded writes** | Tracking events are written per-event and kept narrow, not aggregated on write. |
+| **D1: single-threaded writes** | Tracking events are written per-event and kept narrow, not aggregated on write. The public routes that take a send's echo (provider webhooks, the pixel, clicks) never write at all: they queue to the event inbox, whose consumer is pinned to `max_concurrency: 2`. The preference center writes inline, and queues the choice when D1 refuses, so the way out always works. |
 | **Queues: batches of 100** | `sendBatch()` chunk size, and the queue consumer's page size. |
 | **Queues autoscale to 250 consumers** | Pinned to `max_concurrency: 6`. One batch = one provider request, so batch concurrency **is** the request rate. Unpinned, it buries Resend's 10 req/s limit (per team, not per key) under 429s. Six batches of 100 ≈ 600 emails/sec of headroom. |
 | **Queues retry immediately unless told to wait** | A retry with no delay meets the same failure, so a blip of a few seconds spends the whole budget and dead-letters good mail. The consumer sets `delaySeconds` on every retry (`core/backoff.ts`), `retry_delay: 30` covers an invocation that died before it could, and `max_retries: 12` makes the budget at least twenty minutes. |
@@ -938,6 +950,7 @@ when the send starts (SPEC 3.5). The spec file asserts both.
 | **Agent switches in D1, not in config** | Flipping an env var meant a redeploy. A row the console writes is instant, and no key can reach it. The var stays as a hard off. | An MCP tool for the switch: it would hand the switch to the agent it exists to stop. |
 | **OAuth for MCP in the same Worker, read-only by default** | Nobody copies a long-lived key. The operator's approval behind Access is the authentication. An agent reads text strangers wrote, so changing anything is something the operator ticks. | A separate authorization server, or scopes a client can ask its way into. |
 | **The event log is a read model** | Every fact on the Logs page is already a row in the table that owns it. A second log table would be a second place to count the same fact, and it could disagree. | An `event_log` table written beside each change. |
+| **An event inbox queue for what a send brings back** | A big send's echo is tens of thousands of small writes in a few minutes, on top of the send's own. A queue holds them durably with no D1 write at the door, and one throttled consumer is the only writer. | Writing a raw inbox row per webhook (still one D1 write each, at the worst moment), or aggregating counters on write. |
 | **The webhook delivery row is the queue** | It survives a restart, it is the delivery log, and a failed one keeps a Redeliver button. Emitting never touches the network, so a webhook cannot slow or break the consent change it reports. | POSTing inline, or a second Cloudflare Queue. |
 | **Custom field values stay in `subscribers.attributes`** | A values table costs a join per condition in every segment count and a row per person per field on import. The definition row is what makes the blob trustworthy. | A `subscriber_field_values` table. |
 | **A member is the subscriber row** | One person, one consent state, however they arrived. | A separate members table with its own email and its own idea of who is subscribed. |

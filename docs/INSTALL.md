@@ -186,6 +186,7 @@ bunx wrangler r2 bucket create kolea-media
 bunx wrangler r2 bucket create kolea-downloads
 
 bunx wrangler queues create kolea-send
+bunx wrangler queues create kolea-events
 bunx wrangler queues create kolea-dlq
 ```
 

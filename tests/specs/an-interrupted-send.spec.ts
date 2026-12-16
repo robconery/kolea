@@ -107,10 +107,11 @@ function retryBudgetsIn(file: string): number[] {
   const path = join(import.meta.dir, '../..', file)
   if (!existsSync(path)) return []
   const text = readFileSync(path, 'utf8')
-  // The send consumer is the one with somewhere to dead-letter to.
-  return [...text.matchAll(/\{[^{}]*"dead_letter_queue"[^{}]*\}/g)].map((block) =>
-    Number(/"max_retries":\s*(\d+)/.exec(block[0])?.[1]),
-  )
+  // The send consumer is the one with somewhere to dead-letter to, other than
+  // the event inbox (`…-events`), which dead-letters too.
+  return [...text.matchAll(/\{[^{}]*"dead_letter_queue"[^{}]*\}/g)]
+    .filter((block) => !/"queue":\s*"[^"]*-events"/.test(block[0]))
+    .map((block) => Number(/"max_retries":\s*(\d+)/.exec(block[0])?.[1]))
 }
 
 /**

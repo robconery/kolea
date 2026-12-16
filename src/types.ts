@@ -1,3 +1,5 @@
+import type { ProviderEvent } from './providers/types.ts'
+
 export interface SendJob {
   messageId: number
   /**
@@ -17,9 +19,29 @@ export interface AcceptedSend {
   sentAt: number
 }
 
+/** A provider event, with its date as epoch ms so it survives the queue. */
+export type QueuedProviderEvent = Omit<ProviderEvent, 'occurredAt'> & { occurredAt: number }
+
+/**
+ * One job on the event inbox (`core/inbox.ts`): something a reader or the
+ * provider told us, to be written when the database has room.
+ */
+export type EventJob =
+  | { kind: 'provider'; event: QueuedProviderEvent }
+  | { kind: 'open'; messageId: number; at: number; userAgent?: string; ip?: string }
+  | { kind: 'click'; messageId: number; at: number; meta: Record<string, unknown> }
+  /** A preference-center choice the database refused at the click. */
+  | { kind: 'preference'; token: string; action: string; fromMessage: number | null }
+
 export interface Env {
   DB: D1Database
   SEND_QUEUE?: Queue<SendJob>
+  /**
+   * The event inbox (`core/inbox.ts`): provider webhooks, opens, clicks and
+   * refused preference choices, applied by a throttled consumer. Optional:
+   * unset, every one of them is applied inline, as it arrives.
+   */
+  EVENT_QUEUE?: Queue<EventJob>
   MEDIA: R2Bucket
   /** Lead-magnet files. Separate from MEDIA — nothing serves this bucket by key. */
   DOWNLOADS: R2Bucket

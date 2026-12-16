@@ -88,6 +88,10 @@
 			{
 				"binding": "SEND_QUEUE",
 				"queue": "kolea-send"
+			},
+			{
+				"binding": "EVENT_QUEUE",
+				"queue": "kolea-events"
 			}
 		],
 		"consumers": [
@@ -109,6 +113,21 @@
 				// requests a second, shared by the whole team) in 429s. A batch takes
 				// about a second end to end, so six consumers stay under it.
 				"max_concurrency": 6
+			},
+			{
+				// The event inbox (`core/inbox.ts`): provider webhooks, opens, clicks and
+				// preference choices the database refused, written at a pace D1 can take.
+				// Two consumers of 25 is a few hundred writes a second at most, so a big
+				// send's ten thousand webhooks no longer arrive at the database all at
+				// once. Counts trail by a minute or two; nothing is lost.
+				"queue": "kolea-events",
+				"max_batch_size": 25,
+				"max_batch_timeout": 5,
+				"max_retries": 12,
+				"retry_delay": 30,
+				// Past its retries a job is applied once more from the DLQ, not dropped.
+				"dead_letter_queue": "kolea-dlq",
+				"max_concurrency": 2
 			},
 			{
 				// Nothing sends from here: it marks the message failed, as a row in D1.
@@ -206,6 +225,10 @@
 					{
 						"binding": "SEND_QUEUE",
 						"queue": "kolea-send"
+					},
+					{
+						"binding": "EVENT_QUEUE",
+						"queue": "kolea-events"
 					}
 				],
 				"consumers": [
@@ -217,6 +240,15 @@
 						"retry_delay": 30,
 						"dead_letter_queue": "kolea-dlq",
 						"max_concurrency": 6
+					},
+					{
+						"queue": "kolea-events",
+						"max_batch_size": 25,
+						"max_batch_timeout": 5,
+						"max_retries": 12,
+						"retry_delay": 30,
+						"dead_letter_queue": "kolea-dlq",
+						"max_concurrency": 2
 					},
 					{
 						"queue": "kolea-dlq",

@@ -2,16 +2,9 @@ import { and, eq, ne } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { getDb } from '../db/index.ts'
 import { subscribers, suppressions } from '../db/schema.ts'
-import {
-  leaveSequence,
-  parseScope,
-  preferencesFor,
-  rejoinSequence,
-  resubscribeBroadcasts,
-  unsubscribeAll,
-  unsubscribeBroadcasts,
-} from '../core/consent.ts'
-import { recordUnsubscribeAttribution } from '../core/events.ts'
+import { parseScope, preferencesFor } from '../core/consent.ts'
+import { enqueue } from '../core/inbox.ts'
+import { applyPreferenceAction } from '../core/preference-actions.ts'
 import { normalizeEmail } from '../core/ids.ts'
 import type { Env } from '../types.ts'
 import { PublicLayout } from './layout.tsx'
@@ -44,14 +37,10 @@ const NotFound = () => (
   </PublicLayout>
 )
 
-prefs.get('/p/:token', async (c) => {
-  const { db, sub } = await loadByToken(c.env, c.req.param('token'))
-  if (!sub) return c.html(<NotFound />, 404)
-
-  const scope = parseScope(c.req.query('scope'))
-  // The message this link came from, so an unsubscribe can be charged to it.
-  const fromMessage = c.req.query('m') ?? ''
-  const done = c.req.query('done')
+/** Everything the page shows, or undefined for a token that names nobody. */
+async function readPage(env: Env, token: string) {
+  const { db, sub } = await loadByToken(env, token)
+  if (!sub) return undefined
   const rows = await preferencesFor(db, sub.id)
   // `pruned` is the clean-up's broadcast-only marker, not "off everything".
   const globallyOff = await db
@@ -59,19 +48,125 @@ prefs.get('/p/:token', async (c) => {
     .from(suppressions)
     .where(and(eq(suppressions.email, normalizeEmail(sub.email)), ne(suppressions.reason, 'pruned')))
     .get()
+  return { sub, rows, globallyOff }
+}
+
+const DONE_MESSAGES: Record<string, string> = {
+  left: "Done. You've been removed from that series. Everything else is untouched.",
+  rejoined: "You're back on that series.",
+  unsub_broadcast: "You're off the newsletter. Any series you joined will keep going.",
+  resub_broadcast: "You're back on the newsletter.",
+  all: "You've been unsubscribed from everything.",
+}
+
+/** The `done` marker an action would show, for a choice taken before it was applied. */
+function doneFor(action: string): string {
+  if (/^leave:\d+$/.test(action)) return 'left'
+  if (/^rejoin:\d+$/.test(action)) return 'rejoined'
+  return action === 'unsub_all' ? 'all' : action in DONE_MESSAGES ? action : ''
+}
+
+/**
+ * ⭐ The database refused, so the choice went onto the event inbox
+ * (`core/inbox.ts`) and is applied in a minute or two. The reader is told it is
+ * done, because it is: the queue holds it, and nothing they asked to stop is
+ * sent once it lands.
+ */
+const Received = ({ done }: { done: string }) => (
+  <PublicLayout title="Email preferences">
+    <h1>Your email preferences</h1>
+    <div class="flash">{DONE_MESSAGES[done] ?? 'Done.'}</div>
+    <p class="lede">It can take a minute or two to show here.</p>
+  </PublicLayout>
+)
+
+/**
+ * The page while the database is too busy to read: no list of series, just
+ * the choices that need none. Posting one lands in `Received` if it is still
+ * busy, so the way out always works.
+ */
+const BusyChoices = (props: { token: string; fromMessage: string; scope: string; sequenceId: number | null }) => (
+  <PublicLayout title="Email preferences">
+    <h1>Your email preferences</h1>
+    <p class="lede">We can't show your full settings right now. These still work.</p>
+    <form method="post" action={`/p/${props.token}`}>
+      <input type="hidden" name="m" value={props.fromMessage} />
+      <input type="hidden" name="scope" value={props.scope} />
+      {props.sequenceId ? (
+        <div class="pref-item focus">
+          <div class="txt">
+            <div class="nm">The series this email came from</div>
+          </div>
+          <button class="btn accent" name="action" value={`leave:${props.sequenceId}`} type="submit">
+            Stop just this series
+          </button>
+        </div>
+      ) : null}
+      <div class={props.sequenceId ? 'pref-item' : 'pref-item focus'}>
+        <div class="txt">
+          <div class="nm">The newsletter</div>
+        </div>
+        <button class={props.sequenceId ? 'btn sm' : 'btn accent'} name="action" value="unsub_broadcast" type="submit">
+          Unsubscribe
+        </button>
+      </div>
+      <div class="nuke">
+        <button class="btn" name="action" value="unsub_all" type="submit">
+          Unsubscribe from everything
+        </button>
+      </div>
+    </form>
+  </PublicLayout>
+)
+
+/**
+ * Apply a choice now, or, when the database refuses, queue it and say so.
+ * Returns the `done` marker, or null when it was queued. Throws only when the
+ * database refused and there is no inbox to hold it.
+ */
+type Outcome = { kind: 'not_found' } | { kind: 'done'; done: string } | { kind: 'queued'; done: string }
+
+async function applyOrQueue(env: Env, token: string, action: string, fromMessage: number | null): Promise<Outcome> {
+  try {
+    const { db, sub } = await loadByToken(env, token)
+    if (!sub) return { kind: 'not_found' }
+    return { kind: 'done', done: await applyPreferenceAction(db, sub, action, fromMessage) }
+  } catch (err) {
+    if (await enqueue(env, [{ kind: 'preference', token, action, fromMessage }])) return { kind: 'queued', done: doneFor(action) }
+    throw err
+  }
+}
+
+prefs.get('/p/:token', async (c) => {
+  const token = c.req.param('token')
+  const scope = parseScope(c.req.query('scope'))
+  // The message this link came from, so an unsubscribe can be charged to it.
+  const fromMessage = c.req.query('m') ?? ''
+  const done = c.req.query('done')
+
+  let page: Awaited<ReturnType<typeof readPage>>
+  try {
+    page = await readPage(c.env, token)
+  } catch {
+    // The database is refusing (most often a big send in its first minutes).
+    // The way out must still work, so offer the choices that need no data.
+    return c.html(
+      <BusyChoices
+        token={token}
+        fromMessage={fromMessage}
+        scope={c.req.query('scope') ?? ''}
+        sequenceId={scope?.kind === 'sequence' ? scope.sequenceId : null}
+      />,
+      503,
+    )
+  }
+  if (!page) return c.html(<NotFound />, 404)
+  const { sub, rows, globallyOff } = page
 
   const focusId = scope?.kind === 'sequence' ? scope.sequenceId : null
   const ordered = [...rows].sort((a, b) =>
     a.sequenceId === focusId ? -1 : b.sequenceId === focusId ? 1 : 0,
   )
-
-  const messages: Record<string, string> = {
-    left: "Done. You've been removed from that series. Everything else is untouched.",
-    rejoined: "You're back on that series.",
-    unsub_broadcast: "You're off the newsletter. Any series you joined will keep going.",
-    resub_broadcast: "You're back on the newsletter.",
-    all: "You've been unsubscribed from everything.",
-  }
 
   return c.html(
     <PublicLayout title="Email preferences">
@@ -81,7 +176,7 @@ prefs.get('/p/:token', async (c) => {
         anything else.
       </p>
 
-      {done && messages[done] ? <div class="flash">{messages[done]}</div> : null}
+      {done && DONE_MESSAGES[done] ? <div class="flash">{DONE_MESSAGES[done]}</div> : null}
 
       {globallyOff ? (
         <div class="flash warn">
@@ -171,36 +266,15 @@ prefs.get('/p/:token', async (c) => {
 
 prefs.post('/p/:token', async (c) => {
   const token = c.req.param('token')
-  const { db, sub } = await loadByToken(c.env, token)
-  if (!sub) return c.html(<NotFound />, 404)
-
   const form = await c.req.formData()
   const action = String(form.get('action') ?? '')
   const fromMessage = Number(form.get('m')) || null
   const scopeParam = String(form.get('scope') ?? '')
-  let done = ''
 
-  const leave = /^leave:(\d+)$/.exec(action)
-  const rejoin = /^rejoin:(\d+)$/.exec(action)
-
-  if (leave) {
-    done = (await leaveSequence(db, sub.id, Number(leave[1]))) ? 'left' : ''
-    if (done) await recordUnsubscribeAttribution(db, sub.id, fromMessage, 'sequence')
-  } else if (rejoin) {
-    await rejoinSequence(db, sub.id, Number(rejoin[1]))
-    done = 'rejoined'
-  } else if (action === 'unsub_broadcast') {
-    await unsubscribeBroadcasts(db, sub.id)
-    done = 'unsub_broadcast'
-    await recordUnsubscribeAttribution(db, sub.id, fromMessage, 'broadcast')
-  } else if (action === 'resub_broadcast') {
-    await resubscribeBroadcasts(db, sub.id)
-    done = 'resub_broadcast'
-  } else if (action === 'unsub_all') {
-    await unsubscribeAll(db, sub.id, sub.email)
-    done = 'all'
-    await recordUnsubscribeAttribution(db, sub.id, fromMessage, 'all')
-  }
+  const result = await applyOrQueue(c.env, token, action, fromMessage)
+  if (result.kind === 'not_found') return c.html(<NotFound />, 404)
+  if (result.kind === 'queued') return c.html(<Received done={result.done} />, 202)
+  const done = result.done
 
   // POST-redirect-GET keeps it idempotent on refresh (SPEC 2a.5). Scope and the
   // originating message ride along so the page the reader lands back on still
@@ -218,17 +292,13 @@ prefs.post('/p/:token', async (c) => {
  */
 prefs.all('/p/:token/one-click', async (c) => {
   const token = c.req.param('token')
-  const { db, sub } = await loadByToken(c.env, token)
-  if (!sub) return c.html(<NotFound />, 404)
-
   const scope = parseScope(c.req.query('scope'))
   const fromMessage = Number(c.req.query('m')) || null
-  if (scope?.kind === 'sequence') {
-    await leaveSequence(db, sub.id, scope.sequenceId)
-    await recordUnsubscribeAttribution(db, sub.id, fromMessage, 'sequence')
-    return c.redirect(`/p/${token}?done=left`, 303)
-  }
-  await unsubscribeBroadcasts(db, sub.id)
-  await recordUnsubscribeAttribution(db, sub.id, fromMessage, 'broadcast')
-  return c.redirect(`/p/${token}?done=unsub_broadcast`, 303)
+  const action = scope?.kind === 'sequence' ? `leave:${scope.sequenceId}` : 'unsub_broadcast'
+
+  const result = await applyOrQueue(c.env, token, action, fromMessage)
+  if (result.kind === 'not_found') return c.html(<NotFound />, 404)
+  // A 2xx either way: RFC 8058 clients only need to hear it was taken.
+  if (result.kind === 'queued') return c.html(<Received done={result.done} />, 202)
+  return c.redirect(`/p/${token}?done=${action === 'unsub_broadcast' ? 'unsub_broadcast' : 'left'}`, 303)
 })
