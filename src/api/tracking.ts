@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { recordEvent, recordOpen } from '../core/events.ts'
+import { enqueue } from '../core/inbox.ts'
 import { fixedDestination } from '../core/link-fixes.ts'
 import { getDb } from '../db/index.ts'
 import type { Env } from '../types.ts'
@@ -28,12 +29,16 @@ tracking.get('/t/open/:id{[0-9]+\\.gif}', async (c) => {
 
   // Recording must never be able to break the pixel (SPEC 5.4) — a message row
   // deleted after send would otherwise 500 this from inboxes forever.
+  //
+  // Onto the event inbox when there is one (`core/inbox.ts`): a big send's
+  // opens arrive by the thousand, and the pixel must not wait on the database.
   try {
     if (messageId) {
-      await recordOpen(db, messageId, {
-        userAgent: c.req.header('user-agent'),
-        ip: c.req.header('cf-connecting-ip'),
-      })
+      const request = { userAgent: c.req.header('user-agent'), ip: c.req.header('cf-connecting-ip') }
+      const queued = await enqueue(c.env, [
+        { kind: 'open', messageId, at: Date.now(), userAgent: request.userAgent, ip: request.ip },
+      ])
+      if (!queued) await recordOpen(db, messageId, request)
     }
   } catch {
     /* swallow — the pixel matters more than the datapoint */
@@ -64,8 +69,13 @@ tracking.get('/t/click/:id', async (c) => {
   // Recording must never be able to break the reader's click (SPEC 5.4).
   // `url` stays the link as mailed, so per-link counts keep adding up across a
   // fix; `fixed_to` says where the reader was actually sent.
+  // Queued like the open above, applied inline only without an inbox.
   try {
-    if (messageId) await recordEvent(db, messageId, 'click', to === url ? { url } : { url, fixed_to: to })
+    if (messageId) {
+      const meta = to === url ? { url } : { url, fixed_to: to }
+      const queued = await enqueue(c.env, [{ kind: 'click', messageId, at: Date.now(), meta }])
+      if (!queued) await recordEvent(db, messageId, 'click', meta)
+    }
   } catch {
     /* swallow — the redirect matters more than the datapoint */
   }

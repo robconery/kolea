@@ -68,12 +68,15 @@ export async function recordEvent(
  * provider took the mail, falling back to when the row was queued.
  *
  * Throws only if the message is gone, which the pixel route swallows.
+ * `dedupeKey` is set when the open comes off the event inbox, so a redelivered
+ * job writes one row (`core/inbox.ts`).
  */
 export async function recordOpen(
   db: Db,
   messageId: number,
   request: { userAgent: string | null | undefined; ip: string | null | undefined },
   at: Date = new Date(),
+  dedupeKey?: string,
 ): Promise<void> {
   const msg = await db
     .select({ sentAt: messages.sentAt, createdAt: messages.createdAt })
@@ -92,7 +95,7 @@ export async function recordOpen(
   if (request.userAgent) meta.user_agent = request.userAgent.slice(0, 512)
   if (verdict.machine) meta.machine_reason = verdict.reason
 
-  await recordEvent(db, messageId, 'open', meta, undefined, { machine: verdict.machine, at })
+  await recordEvent(db, messageId, 'open', meta, dedupeKey, { machine: verdict.machine, at })
 }
 
 /**
@@ -110,7 +113,11 @@ export async function applyProviderEvent(db: Db, ev: ProviderEvent): Promise<voi
     return
   }
 
-  await recordEvent(db, msg.id, ev.type, ev.meta ?? {}, ev.dedupeKey)
+  // The provider's own time, not ours: off the event inbox the row is written
+  // minutes after the fact, and the pulse and send timelines read this column.
+  await recordEvent(db, msg.id, ev.type, ev.meta ?? {}, ev.dedupeKey, {
+    at: Number.isFinite(ev.occurredAt.getTime()) ? ev.occurredAt : undefined,
+  })
 
   if (ev.type === 'failed' || (ev.type === 'bounce' && !ev.hardBounce && ev.permanent)) {
     await markRefused(db, msg.id, ev)

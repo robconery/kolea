@@ -1,5 +1,6 @@
 import { type Context, Hono } from 'hono'
 import { applyProviderEvent } from '../core/events.ts'
+import { enqueue, providerJob } from '../core/inbox.ts'
 import { dispatch, webhookReaderFor } from '../core/sending.ts'
 import {
   type StripeEventEnvelope,
@@ -79,11 +80,18 @@ api.post('/webhooks/:provider{resend|mailgun|stripe}', async (c) => {
     // A bad signature is rejected and observable, never silently accepted.
     return c.json({ error: String(err) }, reader.rejectStatus)
   }
-  // ⭐ Its own try, and a different answer. The webhook was genuine; we could not
-  // take it right now (most often the database refusing under load). A 503 is
-  // what makes the provider deliver it again later. A 401 would say "forged",
-  // and a real bounce or complaint would be lost. Events already applied are
-  // safe to see twice: each one's dedupe key makes the replay a no-op.
+  // ⭐ Genuine, so onto the event inbox and answered at once (`core/inbox.ts`).
+  // A large send brings these back by the thousand inside a few minutes, and
+  // applying each as it arrived is what used to bury the database. The
+  // consumer applies them at a rate D1 can take.
+  if (await enqueue(c.env, evs.map(providerJob))) return c.json({ ok: true, queued: evs.length })
+
+  // No inbox (or it refused): apply here, as before. Its own try, and a
+  // different answer. The webhook was genuine; we could not take it right now
+  // (most often the database refusing under load). A 503 is what makes the
+  // provider deliver it again later. A 401 would say "forged", and a real
+  // bounce or complaint would be lost. Events already applied are safe to see
+  // twice: each one's dedupe key makes the replay a no-op.
   try {
     for (const ev of evs) await applyProviderEvent(db, ev)
   } catch (err) {

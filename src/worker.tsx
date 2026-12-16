@@ -12,6 +12,7 @@ import { tracking } from './api/tracking.ts'
 import { salesApi } from './api/sales.ts'
 import { purchasesApi } from './api/purchases.ts'
 import { withActivitySource } from './core/activity.ts'
+import { consumeEvents, isEventJob } from './core/inbox.ts'
 import { advanceTakes } from './core/ai/takes.ts'
 import { retryDelaySeconds } from './core/backoff.ts'
 import { CRON_PAGES, QUERIES_PER_PAGE, sendBroadcastNow } from './core/broadcasts.ts'
@@ -34,7 +35,7 @@ import { OUTCOME_UNKNOWN } from './providers/types.ts'
 import { getDb } from './db/index.ts'
 import { broadcasts, messages } from './db/schema.ts'
 import { handleMcp, handleOAuthMcp } from './mcp/server.ts'
-import type { Env, SendJob } from './types.ts'
+import type { Env, EventJob, SendJob } from './types.ts'
 import { admin } from './web/admin.tsx'
 import { activityAdmin } from './web/admin-activity.tsx'
 import { logsAdmin } from './web/admin-logs.tsx'
@@ -475,8 +476,17 @@ export default {
    * message is still acked or retried individually on its own result, so one bad
    * address never re-sends the other 99 in the batch (SPEC 4.1).
    */
-  async queue(batch: MessageBatch<SendJob>, env: Env) {
-    return await withActivitySource('queue', () => consumeBatch(batch, env))
+  async queue(batch: MessageBatch<SendJob | EventJob>, env: Env) {
+    // The event inbox (`core/inbox.ts`) shares this handler and the DLQ with
+    // the send queue; its jobs carry a `kind`, send jobs never do. A dead-
+    // lettered event is simply applied again: it is safe to apply twice.
+    const eventJobs = batch.messages.filter((m): m is Message<EventJob> => isEventJob(m.body))
+    if (eventJobs.length > 0) await consumeEvents(getDb(env), eventJobs)
+    if (eventJobs.length === batch.messages.length) return
+
+    const sendJobs = batch.messages.filter((m): m is Message<SendJob> => !isEventJob(m.body))
+    const sends = { queue: batch.queue, messages: sendJobs } as unknown as MessageBatch<SendJob>
+    return await withActivitySource('queue', () => consumeBatch(sends, env))
   },
 }
 

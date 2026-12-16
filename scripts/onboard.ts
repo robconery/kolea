@@ -45,7 +45,7 @@ const DB_NAME = 'kolea'
 /** wrangler addresses the database by binding, so no command depends on its name. */
 const DB_BINDING = 'DB'
 const BUCKETS = ['kolea-media', 'kolea-downloads']
-const QUEUES = ['kolea-send', 'kolea-dlq']
+const QUEUES = ['kolea-send', 'kolea-events', 'kolea-dlq']
 
 /**
  * Paths that must open for everyone. Each one carries its own auth, or is public by design.

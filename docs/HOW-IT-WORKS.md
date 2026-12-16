@@ -35,6 +35,7 @@ and an unsubscribed customer still needs their download.
 | **R2** | `kolea-media` | Images you upload. Served at `/media/…` so they work inside mail. |
 | **R2** | `kolea-downloads` | Lead-magnet files. Nothing serves this bucket directly; files leave only through `/d/<token>`: a per-person link, or the form's direct link. |
 | **Queue** | `kolea-send` | Fan-out for sending. One batch of 100 is one request to the mail provider. |
+| **Queue** | `kolea-events` | The event inbox. Provider webhooks, opens and clicks wait here and are written to D1 at a pace it can take, so a big send can't swamp the database. |
 | **Queue** | `kolea-dlq` | Where a message goes when its retries run out. Nothing sends from here; it records the failure as a row. |
 | **Cron** | every minute | Sequence steps that are due, scheduled broadcasts, and big sends resuming where they left off. After the mail: sending-domain checks, webhook deliveries, one page of a running import, and Ghostwriter takes. |
 | **Cron** | 09:17 UTC daily | Stripe reconciliation: books any sale the webhook missed. |
